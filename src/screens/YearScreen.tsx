@@ -1,0 +1,464 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { DimensionValue, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import ProgressRing from '../components/ProgressRing';
+import { DayProgress, YearSummary, useGoalStore } from '../store/useGoalStore';
+import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
+import { parseDateKey } from '../utils/dates';
+
+function getDotStyle(level: number) {
+  switch (level) {
+    case 0:
+      return styles.dotNone;
+    case 1:
+      return styles.dotLow;
+    case 2:
+      return styles.dotMid;
+    case 3:
+      return styles.dotGood;
+    case 4:
+      return styles.dotPerfect;
+    default:
+      return styles.dotFuture;
+  }
+}
+
+function chunkWeeks(days: DayProgress[]) {
+  if (days.length === 0) return [];
+
+  const firstDay = parseDateKey(days[0].date).getDay();
+  const offset = firstDay === 0 ? 6 : firstDay - 1;
+  const cells: Array<DayProgress | null> = [
+    ...Array.from({ length: offset }, () => null),
+    ...days,
+  ];
+
+  const weeks: Array<Array<DayProgress | null>> = [];
+  for (let index = 0; index < cells.length; index += 7) {
+    weeks.push(cells.slice(index, index + 7));
+  }
+  return weeks;
+}
+
+function StatCard({
+  icon,
+  label,
+  value,
+}: {
+  icon: string;
+  label: string;
+  value: string;
+}) {
+  return (
+    <View style={styles.statCard}>
+      <View style={styles.statIcon}>
+        <MaterialCommunityIcons name={icon as any} size={18} color={Colors.primary} />
+      </View>
+      <Text style={styles.statLabel}>{label}</Text>
+      <Text style={styles.statValue}>{value}</Text>
+    </View>
+  );
+}
+
+export default function YearScreen() {
+  const currentDate = useGoalStore((state) => state.currentDate);
+  const goals = useGoalStore((state) => state.goals);
+  const getYearSummary = useGoalStore((state) => state.getYearSummary);
+  const year = parseDateKey(currentDate).getFullYear();
+  const [summary, setSummary] = useState<YearSummary | null>(null);
+
+  useEffect(() => {
+    getYearSummary(year).then(setSummary);
+  }, [getYearSummary, goals, year]);
+
+  const weeks = useMemo(() => chunkWeeks(summary?.days ?? []), [summary?.days]);
+
+  const monthBars = useMemo(() => {
+    const formatter = new Intl.DateTimeFormat('de-DE', { month: 'short' });
+    return Array.from({ length: 12 }, (_, monthIndex) => {
+      const monthDays = summary?.days.filter((day) => parseDateKey(day.date).getMonth() === monthIndex) ?? [];
+      const daysWithGoals = monthDays.filter((day) => !day.isFuture && day.total > 0);
+      const average =
+        daysWithGoals.length > 0
+          ? Math.round(daysWithGoals.reduce((sum, day) => sum + day.percentage, 0) / daysWithGoals.length)
+          : 0;
+
+      return {
+        label: formatter.format(new Date(year, monthIndex, 1)),
+        average,
+      };
+    });
+  }, [summary?.days, year]);
+
+  return (
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.contentContainer}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={styles.heroSection}>
+        <View>
+          <Text style={styles.heroTitle}>Jahr {year}</Text>
+          <Text style={styles.heroSubtitle}>Deine Disziplin als Jahresbild.</Text>
+        </View>
+        <View style={styles.heroRing}>
+          <ProgressRing progress={summary?.average ?? 0} size={132} strokeWidth={10} />
+          <View style={styles.heroRingCenter}>
+            <Text style={styles.heroRingValue}>{summary?.average ?? 0}%</Text>
+          </View>
+        </View>
+      </View>
+
+      <View style={styles.statsGrid}>
+        <StatCard icon="checkbox-marked-circle-outline" label="Erfüllte Ziele" value={`${summary?.totalCompleted ?? 0}`} />
+        <StatCard icon="fire" label="Aktuelle Streak" value={`${summary?.currentStreak ?? 0}`} />
+        <StatCard icon="trophy-outline" label="Beste Streak" value={`${summary?.bestStreak ?? 0}`} />
+      </View>
+
+      <View style={styles.heatmapCard}>
+        <View style={styles.cardHeader}>
+          <View>
+            <Text style={styles.cardTitle}>Jahresübersicht</Text>
+            <Text style={styles.cardSubtitle}>Ein Punkt pro Tag</Text>
+          </View>
+          <Text style={styles.cardValue}>{summary?.perfectDays ?? 0} perfekte Tage</Text>
+        </View>
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          <View style={styles.heatmap}>
+            {weeks.map((week, weekIndex) => (
+              <View key={`week-${weekIndex}`} style={styles.weekColumn}>
+                {Array.from({ length: 7 }, (_, dayIndex) => {
+                  const day = week[dayIndex] ?? null;
+                  return (
+                    <View
+                      key={day?.date ?? `empty-${weekIndex}-${dayIndex}`}
+                      style={[styles.dot, day ? getDotStyle(day.level) : styles.dotEmpty]}
+                    />
+                  );
+                })}
+              </View>
+            ))}
+          </View>
+        </ScrollView>
+
+        <View style={styles.legend}>
+          <Text style={styles.legendText}>Weniger</Text>
+          <View style={styles.legendDots}>
+            <View style={[styles.legendDot, styles.dotNone]} />
+            <View style={[styles.legendDot, styles.dotLow]} />
+            <View style={[styles.legendDot, styles.dotMid]} />
+            <View style={[styles.legendDot, styles.dotPerfect]} />
+          </View>
+          <Text style={styles.legendText}>Mehr</Text>
+        </View>
+      </View>
+
+      <View style={styles.monthCard}>
+        <View style={styles.cardHeader}>
+          <View>
+            <Text style={styles.cardTitle}>Monate</Text>
+            <Text style={styles.cardSubtitle}>Durchschnitt pro Monat</Text>
+          </View>
+        </View>
+        <View style={styles.monthBars}>
+          {monthBars.map((month) => (
+            <View key={month.label} style={styles.monthBarColumn}>
+              <View style={styles.monthTrack}>
+                <View
+                  style={[
+                    styles.monthFill,
+                    { height: `${Math.max(month.average, 4)}%` as DimensionValue },
+                  ]}
+                />
+              </View>
+              <Text style={styles.monthLabel}>{month.label}</Text>
+            </View>
+          ))}
+        </View>
+      </View>
+
+      <View style={styles.bestMonthsCard}>
+        <Text style={styles.cardTitle}>Beste Monate</Text>
+        {summary?.bestMonths.length ? (
+          <View style={styles.bestMonthList}>
+            {summary.bestMonths.map((month) => (
+              <View key={month.monthIndex} style={styles.bestMonthPill}>
+                <Text style={styles.bestMonthLabel}>{month.label}</Text>
+                <Text style={styles.bestMonthValue}>{month.average}%</Text>
+              </View>
+            ))}
+          </View>
+        ) : (
+          <Text style={styles.emptyText}>Noch keine Jahresdaten vorhanden.</Text>
+        )}
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: Colors.warmBackground,
+  },
+  contentContainer: {
+    width: '100%',
+    maxWidth: 520,
+    alignSelf: 'center',
+    paddingHorizontal: Spacing.marginMain,
+    paddingTop: 108,
+    paddingBottom: 128,
+    gap: Spacing.gutterCard,
+  },
+  heroSection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 18,
+    paddingTop: 12,
+    marginBottom: 4,
+  },
+  heroTitle: {
+    fontSize: FontSizes.h1,
+    fontWeight: '800',
+    color: Colors.onBackground,
+    letterSpacing: 0,
+  },
+  heroSubtitle: {
+    marginTop: 6,
+    fontSize: FontSizes.bodyMd,
+    color: Colors.onSurfaceVariant,
+    lineHeight: 23,
+    letterSpacing: 0,
+  },
+  heroRing: {
+    width: 142,
+    height: 142,
+    borderRadius: 71,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 250, 243, 0.32)',
+  },
+  heroRingCenter: {
+    position: 'absolute',
+    alignItems: 'center',
+  },
+  heroRingValue: {
+    fontSize: FontSizes.h3,
+    fontWeight: '800',
+    color: Colors.primary,
+    letterSpacing: 0,
+  },
+  statsGrid: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  statCard: {
+    flex: 1,
+    minHeight: 124,
+    borderRadius: Radii.lg,
+    backgroundColor: Colors.surfaceContainerLowest,
+    padding: 13,
+    borderWidth: 1,
+    borderColor: Colors.outlineSoft,
+    justifyContent: 'space-between',
+    ...Shadows.soft,
+  },
+  statIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.primarySoft,
+  },
+  statLabel: {
+    fontSize: FontSizes.labelSm,
+    fontWeight: '800',
+    color: Colors.onSurfaceVariant,
+    letterSpacing: 0,
+  },
+  statValue: {
+    fontSize: FontSizes.h3,
+    fontWeight: '800',
+    color: Colors.onSurface,
+    letterSpacing: 0,
+  },
+  heatmapCard: {
+    borderRadius: Radii.xl,
+    padding: 18,
+    backgroundColor: Colors.surfaceContainerLowest,
+    borderWidth: 1,
+    borderColor: Colors.outlineSoft,
+    ...Shadows.soft,
+  },
+  monthCard: {
+    borderRadius: Radii.xl,
+    padding: 18,
+    backgroundColor: Colors.surfaceContainerLowest,
+    borderWidth: 1,
+    borderColor: Colors.outlineSoft,
+    ...Shadows.soft,
+  },
+  bestMonthsCard: {
+    borderRadius: Radii.lg,
+    padding: 18,
+    backgroundColor: Colors.surfaceContainerLowest,
+    borderWidth: 1,
+    borderColor: Colors.outlineSoft,
+    ...Shadows.soft,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 18,
+  },
+  cardTitle: {
+    fontSize: FontSizes.bodyLg,
+    fontWeight: '800',
+    color: Colors.onSurface,
+    letterSpacing: 0,
+  },
+  cardSubtitle: {
+    marginTop: 3,
+    fontSize: FontSizes.labelMd,
+    color: Colors.onSurfaceVariant,
+    letterSpacing: 0,
+  },
+  cardValue: {
+    maxWidth: 118,
+    textAlign: 'right',
+    fontSize: FontSizes.labelMd,
+    fontWeight: '800',
+    color: Colors.primary,
+    letterSpacing: 0,
+  },
+  heatmap: {
+    flexDirection: 'row',
+    gap: 4,
+    paddingBottom: 4,
+  },
+  weekColumn: {
+    gap: 4,
+  },
+  dot: {
+    width: 11,
+    height: 11,
+    borderRadius: 4,
+  },
+  dotEmpty: {
+    backgroundColor: 'transparent',
+  },
+  dotFuture: {
+    backgroundColor: Colors.surfaceContainerHigh,
+    opacity: 0.5,
+  },
+  dotNone: {
+    backgroundColor: Colors.surfaceContainerHigh,
+  },
+  dotLow: {
+    backgroundColor: 'rgba(137, 215, 165, 0.35)',
+  },
+  dotMid: {
+    backgroundColor: 'rgba(56, 133, 90, 0.58)',
+  },
+  dotGood: {
+    backgroundColor: 'rgba(26, 107, 67, 0.78)',
+  },
+  dotPerfect: {
+    backgroundColor: Colors.primary,
+  },
+  legend: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 8,
+    marginTop: 18,
+  },
+  legendText: {
+    fontSize: FontSizes.navLabel,
+    fontWeight: '800',
+    color: Colors.onSurfaceVariant,
+    opacity: 0.7,
+    letterSpacing: 0,
+  },
+  legendDots: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  legendDot: {
+    width: 14,
+    height: 14,
+    borderRadius: 5,
+  },
+  monthBars: {
+    height: 150,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  monthBarColumn: {
+    flex: 1,
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 8,
+  },
+  monthTrack: {
+    flex: 1,
+    width: '100%',
+    maxWidth: 20,
+    borderRadius: 8,
+    backgroundColor: Colors.surfaceContainerHigh,
+    justifyContent: 'flex-end',
+    overflow: 'hidden',
+  },
+  monthFill: {
+    width: '100%',
+    borderRadius: 8,
+    backgroundColor: Colors.primary,
+  },
+  monthLabel: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: Colors.onSurfaceVariant,
+    letterSpacing: 0,
+  },
+  bestMonthList: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 14,
+  },
+  bestMonthPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.primarySoft,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  bestMonthLabel: {
+    fontSize: FontSizes.labelMd,
+    fontWeight: '800',
+    color: Colors.primary,
+    letterSpacing: 0,
+  },
+  bestMonthValue: {
+    fontSize: FontSizes.labelMd,
+    fontWeight: '800',
+    color: Colors.onSurface,
+    letterSpacing: 0,
+  },
+  emptyText: {
+    marginTop: 10,
+    fontSize: FontSizes.labelMd,
+    color: Colors.onSurfaceVariant,
+    letterSpacing: 0,
+  },
+});
