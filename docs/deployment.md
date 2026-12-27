@@ -71,6 +71,8 @@ npm run test:e2e
 
 `npm run test:e2e` baut die Web-App, startet den statischen `dist`-Server und prüft Desktop plus Mobile.
 
+`npm run test:sync` prüft den Abgleich zwischen zwei Geräten gegen einen nachgestellten Server. Echte Daten sind nicht beteiligt.
+
 ## Security Notes
 
 - Alle produktiven Tabellen haben Row Level Security.
