@@ -22,11 +22,13 @@ import {
   type ProductivityInsight,
 } from '../store/useGoalStore';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
+import { DESKTOP_CONTENT_WIDTH, useIsDesktop } from '../theme/layout';
 import { addDays, formatLongDate, parseDateKey, toDateKey } from '../utils/dates';
 import { calculateGoalProgress } from '../utils/progress';
 
 export default function OverviewScreen() {
   const insets = useSafeAreaInsets();
+  const isDesktop = useIsDesktop();
   const {
     goals,
     currentDate,
@@ -171,224 +173,231 @@ export default function OverviewScreen() {
     >
       <ScrollView
         style={styles.container}
-        contentContainerStyle={[styles.contentContainer, { paddingTop: insets.top + 88 }]}
+        contentContainerStyle={[
+          styles.contentContainer,
+          { paddingTop: insets.top + 88 },
+          isDesktop && styles.contentDesktop,
+        ]}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.headerSection}>
-          <Text style={styles.greeting}>{greeting}</Text>
-          <Text style={styles.subtitle}>
-            {isToday ? 'Finde deinen Fokus für heute.' : 'Trage deinen Tag in Ruhe nach.'}
-          </Text>
-          <Text style={styles.dateText}>{formatLongDate(currentDate)}</Text>
+        <View style={isDesktop && styles.columnMain}>
+          <View style={styles.headerSection}>
+            <Text style={styles.greeting}>{greeting}</Text>
+            <Text style={styles.subtitle}>
+              {isToday ? 'Finde deinen Fokus für heute.' : 'Trage deinen Tag in Ruhe nach.'}
+            </Text>
+            <Text style={styles.dateText}>{formatLongDate(currentDate)}</Text>
 
-          <View style={styles.dateControl}>
-            <TouchableOpacity
-              style={styles.dateArrow}
-              onPress={() => moveDate(-1)}
-              activeOpacity={0.72}
-              accessibilityRole="button"
-              accessibilityLabel="Vorheriger Tag"
-            >
-              <MaterialCommunityIcons name="chevron-left" size={23} color={Colors.primary} />
-            </TouchableOpacity>
-            <View style={styles.selectedDatePill}>
-              <Text style={styles.selectedDateLabel}>{selectedDayLabel}</Text>
-              <Text style={styles.selectedDateValue}>
-                {selectedDate.toLocaleDateString('de-DE', { day: '2-digit', month: 'short' })}
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={[styles.dateArrow, !canMoveForward && styles.dateArrowDisabled]}
-              onPress={() => moveDate(1)}
-              disabled={!canMoveForward}
-              activeOpacity={0.72}
-              accessibilityRole="button"
-              accessibilityLabel="Nächster Tag"
-            >
-              <MaterialCommunityIcons
-                name="chevron-right"
-                size={23}
-                color={canMoveForward ? Colors.primary : Colors.outlineVariant}
-              />
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.dateChipRow}>
-            {dateChips.map((chip) => {
-              const active = chip.date === currentDate;
-              return (
-                <TouchableOpacity
-                  key={chip.date}
-                  style={[styles.dateChip, active && styles.dateChipActive]}
-                  onPress={() => setCurrentDate(chip.date)}
-                  activeOpacity={0.75}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Tag ${chip.date}`}
-                >
-                  <Text style={[styles.dateChipWeekday, active && styles.dateChipTextActive]}>
-                    {chip.date === todayKey ? 'Heute' : chip.weekday}
-                  </Text>
-                  <Text style={[styles.dateChipDay, active && styles.dateChipTextActive]}>
-                    {chip.day}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-
-        <View style={styles.ringSection}>
-          <View style={styles.ringShell}>
-            <ProgressRing progress={progress} size={182} strokeWidth={13} />
-            <View style={styles.ringCenter}>
-              <Text style={styles.ringPercentage}>{roundedProgress}%</Text>
-              <Text style={styles.ringLabel}>{selectedDayLabel}</Text>
-            </View>
-          </View>
-        </View>
-
-        <View style={styles.metricsRow}>
-          <View style={styles.metricPill}>
-            <MaterialCommunityIcons name="check-circle-outline" size={18} color={Colors.primary} />
-            <Text style={styles.metricValue}>{completedGoals}/{totalGoals}</Text>
-            <Text style={styles.metricLabel}>Ziele</Text>
-          </View>
-          <View style={styles.metricPill}>
-            <MaterialCommunityIcons name="fire" size={18} color={Colors.warning} />
-            <Text style={styles.metricValue}>{streak}</Text>
-            <Text style={styles.metricLabel}>Streak</Text>
-          </View>
-        </View>
-
-        <View style={styles.goalsSection}>
-          <View style={styles.goalsSectionHeader}>
-            <View>
-              <Text style={styles.sectionTitle}>Tagesziele</Text>
-              <Text style={styles.sectionSubtitle}>Tippen zum Abhaken</Text>
-            </View>
-            <TouchableOpacity
-              style={styles.addButton}
-              onPress={openCreate}
-              activeOpacity={0.78}
-              accessibilityRole="button"
-              accessibilityLabel="Neues Ziel erstellen"
-            >
-              <MaterialCommunityIcons name="plus" size={22} color={Colors.onPrimary} />
-            </TouchableOpacity>
-          </View>
-
-          {goals.length === 0 ? (
-            <View style={styles.emptyState}>
-              <View style={styles.emptyIcon}>
-                <MaterialCommunityIcons name="target" size={34} color={Colors.primary} />
+            <View style={styles.dateControl}>
+              <TouchableOpacity
+                style={styles.dateArrow}
+                onPress={() => moveDate(-1)}
+                activeOpacity={0.72}
+                accessibilityRole="button"
+                accessibilityLabel="Vorheriger Tag"
+              >
+                <MaterialCommunityIcons name="chevron-left" size={23} color={Colors.primary} />
+              </TouchableOpacity>
+              <View style={styles.selectedDatePill}>
+                <Text style={styles.selectedDateLabel}>{selectedDayLabel}</Text>
+                <Text style={styles.selectedDateValue}>
+                  {selectedDate.toLocaleDateString('de-DE', { day: '2-digit', month: 'short' })}
+                </Text>
               </View>
-              <Text style={styles.emptyText}>
-                {isToday ? 'Noch keine Ziele für heute.' : 'Keine aktiven Ziele an diesem Tag.'}
-              </Text>
-              <TouchableOpacity style={styles.emptyButton} onPress={openCreate} activeOpacity={0.78}>
-                <Text style={styles.emptyButtonText}>Erstes Ziel erstellen</Text>
+              <TouchableOpacity
+                style={[styles.dateArrow, !canMoveForward && styles.dateArrowDisabled]}
+                onPress={() => moveDate(1)}
+                disabled={!canMoveForward}
+                activeOpacity={0.72}
+                accessibilityRole="button"
+                accessibilityLabel="Nächster Tag"
+              >
+                <MaterialCommunityIcons
+                  name="chevron-right"
+                  size={23}
+                  color={canMoveForward ? Colors.primary : Colors.outlineVariant}
+                />
               </TouchableOpacity>
             </View>
-          ) : (
-            goals.map((goal) => (
-              <View key={goal.id} style={styles.goalCard}>
-                <TouchableOpacity
-                  style={styles.goalTouchable}
-                  onPress={() => handleToggle(goal)}
-                  activeOpacity={0.74}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${goal.title} ${goal.completed ? 'als offen markieren' : 'abhaken'}`}
-                >
-                  <View style={[styles.goalIcon, { backgroundColor: `${goal.color}18` }]}>
-                    <MaterialCommunityIcons name={goal.icon as any} size={22} color={goal.color} />
-                  </View>
 
-                  <View style={styles.goalInfo}>
-                    <Text style={[styles.goalTitle, goal.completed && styles.goalTitleCompleted]}>
-                      {goal.title}
+            <View style={styles.dateChipRow}>
+              {dateChips.map((chip) => {
+                const active = chip.date === currentDate;
+                return (
+                  <TouchableOpacity
+                    key={chip.date}
+                    style={[styles.dateChip, active && styles.dateChipActive]}
+                    onPress={() => setCurrentDate(chip.date)}
+                    activeOpacity={0.75}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Tag ${chip.date}`}
+                  >
+                    <Text style={[styles.dateChipWeekday, active && styles.dateChipTextActive]}>
+                      {chip.date === todayKey ? 'Heute' : chip.weekday}
                     </Text>
-                    <View style={styles.goalMetaRow}>
-                      {goal.category ? (
-                        <Text style={styles.goalCategory}>{goal.category}</Text>
-                      ) : null}
-                      <Text style={styles.goalState}>
-                        {goal.completed ? 'Erledigt' : 'Offen'}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <View style={[styles.checkbox, goal.completed && styles.checkboxCompleted]}>
-                    {goal.completed ? (
-                      <MaterialCommunityIcons name="check" size={16} color={Colors.onPrimary} />
-                    ) : null}
-                  </View>
-                </TouchableOpacity>
-
-                <View style={styles.goalActions}>
-                  <TouchableOpacity
-                    style={styles.actionButton}
-                    onPress={() => openEdit(goal)}
-                    activeOpacity={0.7}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${goal.title} bearbeiten`}
-                  >
-                    <MaterialCommunityIcons name="pencil-outline" size={18} color={Colors.onSurfaceVariant} />
+                    <Text style={[styles.dateChipDay, active && styles.dateChipTextActive]}>
+                      {chip.day}
+                    </Text>
                   </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.actionButton}
-                    onPress={() => handleDelete(goal)}
-                    activeOpacity={0.7}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${goal.title} löschen`}
-                  >
-                    <MaterialCommunityIcons name="trash-can-outline" size={18} color={Colors.outline} />
-                  </TouchableOpacity>
-                </View>
-              </View>
-            ))
-          )}
-        </View>
-
-        {insight ? (
-          <View style={[styles.insightCard, styles[`insight_${insight.tone}`]]}>
-            <View style={styles.insightIcon}>
-              <MaterialCommunityIcons name="lightbulb-on-outline" size={18} color={Colors.primary} />
-            </View>
-            <View style={styles.insightText}>
-              <Text style={styles.insightTitle}>{insight.title}</Text>
-              <Text style={styles.insightBody}>{insight.body}</Text>
+                );
+              })}
             </View>
           </View>
-        ) : null}
 
-        <View style={styles.achievementGrid}>
-          {achievements.map((achievement) => (
-            <View
-              key={achievement.id}
-              style={[styles.achievementCard, achievement.unlocked && styles.achievementUnlocked]}
-            >
-              <View style={styles.achievementHeader}>
-                <View style={[styles.achievementIcon, !achievement.unlocked && styles.achievementIconLocked]}>
-                  <MaterialCommunityIcons
-                    name={achievement.icon as any}
-                    size={17}
-                    color={achievement.unlocked ? Colors.onPrimary : Colors.primary}
-                  />
-                </View>
-                <Text style={styles.achievementPercent}>{Math.round(achievement.progress * 100)}%</Text>
-              </View>
-              <Text style={styles.achievementTitle}>{achievement.title}</Text>
-              <Text style={styles.achievementDescription}>{achievement.description}</Text>
-              <View style={styles.achievementTrack}>
-                <View
-                  style={[
-                    styles.achievementFill,
-                    { width: `${Math.round(achievement.progress * 100)}%` },
-                  ]}
-                />
+          <View style={styles.ringSection}>
+            <View style={styles.ringShell}>
+              <ProgressRing progress={progress} size={182} strokeWidth={13} />
+              <View style={styles.ringCenter}>
+                <Text style={styles.ringPercentage}>{roundedProgress}%</Text>
+                <Text style={styles.ringLabel}>{selectedDayLabel}</Text>
               </View>
             </View>
-          ))}
+          </View>
+
+          <View style={styles.metricsRow}>
+            <View style={styles.metricPill}>
+              <MaterialCommunityIcons name="check-circle-outline" size={18} color={Colors.primary} />
+              <Text style={styles.metricValue}>{completedGoals}/{totalGoals}</Text>
+              <Text style={styles.metricLabel}>Ziele</Text>
+            </View>
+            <View style={styles.metricPill}>
+              <MaterialCommunityIcons name="fire" size={18} color={Colors.warning} />
+              <Text style={styles.metricValue}>{streak}</Text>
+              <Text style={styles.metricLabel}>Streak</Text>
+            </View>
+          </View>
+        </View>
+        <View style={isDesktop && styles.columnSide}>
+          <View style={styles.goalsSection}>
+            <View style={styles.goalsSectionHeader}>
+              <View>
+                <Text style={styles.sectionTitle}>Tagesziele</Text>
+                <Text style={styles.sectionSubtitle}>Tippen zum Abhaken</Text>
+              </View>
+              <TouchableOpacity
+                style={styles.addButton}
+                onPress={openCreate}
+                activeOpacity={0.78}
+                accessibilityRole="button"
+                accessibilityLabel="Neues Ziel erstellen"
+              >
+                <MaterialCommunityIcons name="plus" size={22} color={Colors.onPrimary} />
+              </TouchableOpacity>
+            </View>
+
+            {goals.length === 0 ? (
+              <View style={styles.emptyState}>
+                <View style={styles.emptyIcon}>
+                  <MaterialCommunityIcons name="target" size={34} color={Colors.primary} />
+                </View>
+                <Text style={styles.emptyText}>
+                  {isToday ? 'Noch keine Ziele für heute.' : 'Keine aktiven Ziele an diesem Tag.'}
+                </Text>
+                <TouchableOpacity style={styles.emptyButton} onPress={openCreate} activeOpacity={0.78}>
+                  <Text style={styles.emptyButtonText}>Erstes Ziel erstellen</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              goals.map((goal) => (
+                <View key={goal.id} style={styles.goalCard}>
+                  <TouchableOpacity
+                    style={styles.goalTouchable}
+                    onPress={() => handleToggle(goal)}
+                    activeOpacity={0.74}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${goal.title} ${goal.completed ? 'als offen markieren' : 'abhaken'}`}
+                  >
+                    <View style={[styles.goalIcon, { backgroundColor: `${goal.color}18` }]}>
+                      <MaterialCommunityIcons name={goal.icon as any} size={22} color={goal.color} />
+                    </View>
+
+                    <View style={styles.goalInfo}>
+                      <Text style={[styles.goalTitle, goal.completed && styles.goalTitleCompleted]}>
+                        {goal.title}
+                      </Text>
+                      <View style={styles.goalMetaRow}>
+                        {goal.category ? (
+                          <Text style={styles.goalCategory}>{goal.category}</Text>
+                        ) : null}
+                        <Text style={styles.goalState}>
+                          {goal.completed ? 'Erledigt' : 'Offen'}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View style={[styles.checkbox, goal.completed && styles.checkboxCompleted]}>
+                      {goal.completed ? (
+                        <MaterialCommunityIcons name="check" size={16} color={Colors.onPrimary} />
+                      ) : null}
+                    </View>
+                  </TouchableOpacity>
+
+                  <View style={styles.goalActions}>
+                    <TouchableOpacity
+                      style={styles.actionButton}
+                      onPress={() => openEdit(goal)}
+                      activeOpacity={0.7}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${goal.title} bearbeiten`}
+                    >
+                      <MaterialCommunityIcons name="pencil-outline" size={18} color={Colors.onSurfaceVariant} />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.actionButton}
+                      onPress={() => handleDelete(goal)}
+                      activeOpacity={0.7}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${goal.title} löschen`}
+                    >
+                      <MaterialCommunityIcons name="trash-can-outline" size={18} color={Colors.outline} />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))
+            )}
+          </View>
+
+          {insight ? (
+            <View style={[styles.insightCard, styles[`insight_${insight.tone}`]]}>
+              <View style={styles.insightIcon}>
+                <MaterialCommunityIcons name="lightbulb-on-outline" size={18} color={Colors.primary} />
+              </View>
+              <View style={styles.insightText}>
+                <Text style={styles.insightTitle}>{insight.title}</Text>
+                <Text style={styles.insightBody}>{insight.body}</Text>
+              </View>
+            </View>
+          ) : null}
+
+          <View style={styles.achievementGrid}>
+            {achievements.map((achievement) => (
+              <View
+                key={achievement.id}
+                style={[styles.achievementCard, achievement.unlocked && styles.achievementUnlocked]}
+              >
+                <View style={styles.achievementHeader}>
+                  <View style={[styles.achievementIcon, !achievement.unlocked && styles.achievementIconLocked]}>
+                    <MaterialCommunityIcons
+                      name={achievement.icon as any}
+                      size={17}
+                      color={achievement.unlocked ? Colors.onPrimary : Colors.primary}
+                    />
+                  </View>
+                  <Text style={styles.achievementPercent}>{Math.round(achievement.progress * 100)}%</Text>
+                </View>
+                <Text style={styles.achievementTitle}>{achievement.title}</Text>
+                <Text style={styles.achievementDescription}>{achievement.description}</Text>
+                <View style={styles.achievementTrack}>
+                  <View
+                    style={[
+                      styles.achievementFill,
+                      { width: `${Math.round(achievement.progress * 100)}%` },
+                    ]}
+                  />
+                </View>
+              </View>
+            ))}
+          </View>
         </View>
       </ScrollView>
 
@@ -414,6 +423,21 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: Spacing.marginMain,
     paddingBottom: 40,
+  },
+  contentDesktop: {
+    maxWidth: DESKTOP_CONTENT_WIDTH,
+    paddingHorizontal: 32,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 48,
+  },
+  columnMain: {
+    flex: 1,
+    minWidth: 0,
+  },
+  columnSide: {
+    flex: 1.2,
+    minWidth: 0,
   },
   headerSection: {
     alignItems: 'center',

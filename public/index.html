@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>%WEB_TITLE%</title>
+    <meta name="theme-color" content="#e6d7c3" />
+    <link rel="manifest" href="/manifest.json" />
+    <!-- iPhone: „Zum Home-Bildschirm“ öffnet FocusLoop ohne Browserleisten -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="FocusLoop" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/icon-180.png" />
+    <style id="expo-reset">
+      html,
+      body {
+        height: 100%;
+        background-color: #e6d7c3;
+      }
+      /* Gescrollt wird in der App, nicht auf der Seite */
+      body {
+        margin: 0;
+        overflow: hidden;
+        overscroll-behavior: none;
+        -webkit-text-size-adjust: 100%;
+      }
+      #root {
+        display: flex;
+        height: 100%;
+        flex: 1;
+      }
+    </style>
+  </head>
+  <body>
+    <noscript>Bitte aktiviere JavaScript, um FocusLoop zu nutzen.</noscript>
+    <div id="root"></div>
+  </body>
+</html>
