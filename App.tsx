@@ -19,6 +19,7 @@ import InstallCard from './src/components/InstallCard';
 import LoopLoader from './src/components/LoopLoader';
 import { PressableScale, SlidingHighlight, useLayouts } from './src/components/motion';
 import { finishBoot } from './src/lib/boot';
+import { updateIfOutdated } from './src/lib/update';
 import { useAuthStore } from './src/store/useAuthStore';
 import { useGoalStore } from './src/store/useGoalStore';
 import { Colors, FontSizes, Radii, Shadows } from './src/theme/colors';
@@ -219,13 +220,16 @@ function AppShell() {
     if (!userId || !goalInitialized) return undefined;
 
     const syncWhenVisible = () => {
-      if (AppState.currentState === 'active') syncQuietly();
+      if (AppState.currentState !== 'active') return;
+      syncQuietly();
+      updateIfOutdated();
     };
     const interval = setInterval(syncWhenVisible, SYNC_INTERVAL_MS);
     const appState = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
       refreshTodayIfNeeded();
       syncQuietly();
+      updateIfOutdated();
     });
     const stopNetInfo = NetInfo.addEventListener((state) => {
       if (state.isConnected && state.isInternetReachable !== false) syncWhenVisible();

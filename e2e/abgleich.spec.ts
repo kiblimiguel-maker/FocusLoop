@@ -207,3 +207,36 @@ test('Umbenannte und gelöschte Ziele ändern sich auch auf dem anderen Gerät',
   await expect(iphone.getByText('Tagesziele')).toBeVisible();
   await expect(goalCard(iphone, 'Buch lesen')).toHaveCount(0);
 });
+
+test('Eine offene App lädt sich bei neuer Version einmal neu, aber nicht während einer Eingabe', async ({ browser }) => {
+  const server = new FakeServer();
+  const page = await openDevice(browser, server);
+  await page.clock.install();
+  await page.getByLabel('Neues Ziel erstellen').click();
+  await page.getByPlaceholder(/./).first().fill('Angefangen');
+
+  let checks = 0;
+  await page.route('**/', async (route) => {
+    if (route.request().resourceType() === 'document') return route.continue();
+    checks += 1;
+    const response = await route.fetch();
+    return route.fulfill({ response, body: (await response.text()).replace(/index-[\w-]+\.js/, 'index-neu.js') });
+  });
+  let reloads = 0;
+  page.on('load', () => (reloads += 1));
+
+  await page.clock.runFor(130_000);
+  expect(checks).toBe(0);
+  await expect(page.getByPlaceholder(/./).first()).toHaveValue('Angefangen');
+
+  await page.getByText('Speichern', { exact: true }).click();
+  await expect(goalCard(page, 'Angefangen')).toBeVisible();
+  await page.clock.runFor(70_000);
+  await expect.poll(() => reloads).toBe(1);
+  await expect(goalCard(page, 'Angefangen')).toBeVisible();
+
+  const before = checks;
+  await page.clock.runFor(130_000);
+  await expect.poll(() => checks).toBeGreaterThan(before);
+  expect(reloads).toBe(1);
+});
