@@ -68,7 +68,19 @@ export default function YearScreen() {
   const [summary, setSummary] = useState<YearSummary | null>(null);
 
   useEffect(() => {
-    getYearSummary(year).then(setSummary);
+    let active = true;
+
+    getYearSummary(year)
+      .then((nextSummary) => {
+        if (active) setSummary(nextSummary);
+      })
+      .catch(() => {
+        if (active) setSummary(null);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [getYearSummary, goals, year]);
 
   const weeks = useMemo(() => chunkWeeks(summary?.days ?? []), [summary?.days]);

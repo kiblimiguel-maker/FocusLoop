@@ -14,6 +14,7 @@ import {
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
 import { GoalInput, GoalWithEntry } from '../store/useGoalStore';
+import { GOAL_CATEGORY_MAX_LENGTH, GOAL_TITLE_MAX_LENGTH } from '../utils/goalValidation';
 
 const ICON_OPTIONS = ['target', 'dumbbell', 'book-open-page-variant', 'bed', 'brain', 'leaf'];
 const COLOR_OPTIONS = ['#38855a', '#1a6b43', '#4d8f8b', '#487c9d', '#8c6f45', '#94464b'];
@@ -97,7 +98,8 @@ export default function GoalEditorModal({ visible, goal, onClose, onSave }: Goal
                 placeholder={titlePlaceholder}
                 placeholderTextColor={Colors.outline}
                 value={title}
-                onChangeText={setTitle}
+                onChangeText={(value) => setTitle(value.slice(0, GOAL_TITLE_MAX_LENGTH))}
+                maxLength={GOAL_TITLE_MAX_LENGTH}
                 returnKeyType="done"
                 onSubmitEditing={handleSave}
                 autoFocus
@@ -111,7 +113,8 @@ export default function GoalEditorModal({ visible, goal, onClose, onSave }: Goal
                 placeholder="Optional"
                 placeholderTextColor={Colors.outline}
                 value={category}
-                onChangeText={setCategory}
+                onChangeText={(value) => setCategory(value.slice(0, GOAL_CATEGORY_MAX_LENGTH))}
+                maxLength={GOAL_CATEGORY_MAX_LENGTH}
                 returnKeyType="done"
               />
               <View style={styles.chipRow}>

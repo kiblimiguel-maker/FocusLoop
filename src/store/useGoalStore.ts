@@ -2,14 +2,18 @@ import { create } from 'zustand';
 import {
   GoalRecord,
   GoalWithEntry,
+  RepositoryStatus,
   archiveGoal,
   createGoal,
   getAllGoals,
   getEntriesBetween,
   getGoalsForDate,
+  getRepositoryStatus,
   initDB,
   isActiveOn,
+  setRepositoryUser,
   setGoalCompleted,
+  syncCloudData,
   updateGoal,
 } from '../database/db';
 import {
@@ -24,6 +28,8 @@ import {
   parseDateKey,
   toDateKey,
 } from '../utils/dates';
+import { normalizeGoalInput } from '../utils/goalValidation';
+import { calculateConsistency, calculateGoalProgress } from '../utils/progress';
 
 export type Goal = GoalRecord;
 export type { GoalWithEntry };
@@ -85,14 +91,33 @@ export interface YearSummary {
   bestMonths: MonthPerformance[];
 }
 
+export interface Achievement {
+  id: string;
+  title: string;
+  description: string;
+  icon: string;
+  unlocked: boolean;
+  progress: number;
+}
+
+export interface ProductivityInsight {
+  title: string;
+  body: string;
+  tone: 'calm' | 'success' | 'focus';
+}
+
 interface GoalState {
   goals: GoalWithEntry[];
   currentDate: string;
   initialized: boolean;
   loading: boolean;
   error: string | null;
+  userId: string | null;
+  syncStatus: RepositoryStatus | null;
 
   initialize: () => Promise<void>;
+  setUserScope: (userId: string | null) => Promise<void>;
+  syncNow: () => Promise<void>;
   loadGoals: (date?: string) => Promise<void>;
   addGoal: (inputOrTitle: GoalInput | string, category?: string, targetCount?: number) => Promise<void>;
   updateGoal: (goalId: string, input: GoalInput) => Promise<void>;
@@ -114,6 +139,8 @@ interface GoalState {
     longestStreak: number;
     consistency: number;
   }>;
+  getAchievements: () => Promise<Achievement[]>;
+  getInsight: () => Promise<ProductivityInsight>;
 }
 
 function levelForDay(total: number, percentage: number, isFuture: boolean) {
@@ -144,7 +171,7 @@ function getPerformanceForDates(
       return sum + (entry?.completed ? 1 : 0);
     }, 0);
     const total = activeGoals.length;
-    const percentage = total > 0 ? clampPercent((completed / total) * 100) : 0;
+    const percentage = calculateGoalProgress(completed, total);
     const isFuture = date > referenceDate;
 
     return {
@@ -200,12 +227,16 @@ async function getRangePerformance(startDate: string, endDate: string, dates: st
   return getPerformanceForDates(allGoals, entries, dates);
 }
 
+let followToday = true;
+
 export const useGoalStore = create<GoalState>((set, get) => ({
   goals: [],
   currentDate: toDateKey(),
   initialized: false,
   loading: false,
   error: null,
+  userId: null,
+  syncStatus: null,
 
   initialize: async () => {
     if (get().initialized) return;
@@ -213,6 +244,7 @@ export const useGoalStore = create<GoalState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       await initDB();
+      set({ syncStatus: await getRepositoryStatus() });
       await get().loadGoals(toDateKey());
       set({ initialized: true, loading: false });
     } catch (error) {
@@ -225,11 +257,39 @@ export const useGoalStore = create<GoalState>((set, get) => ({
     }
   },
 
+  setUserScope: async (userId) => {
+    followToday = true;
+    setRepositoryUser(userId);
+    set({ userId, initialized: false, loading: true, error: null });
+    await initDB();
+    try {
+      const syncStatus = await syncCloudData();
+      set({ syncStatus });
+    } catch (error) {
+      console.warn('Cloud sync failed, using local cache', error);
+      set({ error: 'Cloud Sync ist gerade nicht erreichbar. Lokale Daten bleiben verfügbar.' });
+    }
+    await get().loadGoals(toDateKey());
+    set({ initialized: true, loading: false });
+  },
+
+  syncNow: async () => {
+    try {
+      const syncStatus = await syncCloudData();
+      set({ syncStatus, error: null });
+      await get().loadGoals(get().currentDate);
+    } catch (error) {
+      console.warn('Manual sync failed', error);
+      set({ error: 'Synchronisation fehlgeschlagen. Änderungen werden später erneut gesendet.' });
+    }
+  },
+
   loadGoals: async (date = get().currentDate) => {
     set({ loading: true, error: null });
     try {
       const goals = await getGoalsForDate(date);
-      set({ goals, currentDate: date, loading: false });
+      const syncStatus = await getRepositoryStatus();
+      set({ goals, currentDate: date, syncStatus, loading: false });
     } catch (error) {
       console.error('Failed to load goals', error);
       set({ error: 'Ziele konnten nicht geladen werden.', loading: false });
@@ -241,17 +301,27 @@ export const useGoalStore = create<GoalState>((set, get) => ({
       typeof inputOrTitle === 'string'
         ? { title: inputOrTitle, category }
         : inputOrTitle;
+    const sanitizedInput = normalizeGoalInput(input);
 
-    if (!input.title.trim()) return;
+    if (!sanitizedInput) {
+      set({ error: 'Bitte gib einen kurzen Namen für das Ziel ein.' });
+      return;
+    }
 
-    await createGoal(input);
+    await createGoal(sanitizedInput);
+    await get().syncNow();
     await get().loadGoals(get().currentDate);
   },
 
   updateGoal: async (goalId, input) => {
-    if (!input.title.trim()) return;
+    const sanitizedInput = normalizeGoalInput(input);
+    if (!sanitizedInput) {
+      set({ error: 'Bitte gib einen kurzen Namen für das Ziel ein.' });
+      return;
+    }
 
-    await updateGoal(goalId, input);
+    await updateGoal(goalId, sanitizedInput);
+    await get().syncNow();
     await get().loadGoals(get().currentDate);
   },
 
@@ -273,6 +343,7 @@ export const useGoalStore = create<GoalState>((set, get) => ({
 
     try {
       await setGoalCompleted(goalId, currentDate, completed);
+      await get().syncNow();
       await get().loadGoals(currentDate);
     } catch (error) {
       console.error('Failed to toggle goal', error);
@@ -283,16 +354,18 @@ export const useGoalStore = create<GoalState>((set, get) => ({
 
   deleteGoal: async (goalId) => {
     await archiveGoal(goalId);
+    await get().syncNow();
     await get().loadGoals(get().currentDate);
   },
 
   setCurrentDate: async (date) => {
+    followToday = date === toDateKey();
     await get().loadGoals(date);
   },
 
   refreshTodayIfNeeded: async () => {
     const today = toDateKey();
-    if (today !== get().currentDate) {
+    if (followToday && today !== get().currentDate) {
       await get().setCurrentDate(today);
     }
   },
@@ -405,14 +478,80 @@ export const useGoalStore = create<GoalState>((set, get) => ({
     return {
       totalSessions: summary.totalCompleted,
       longestStreak: summary.bestStreak,
-      consistency:
-        summary.days.filter((day) => !day.isFuture && day.total > 0).length > 0
-          ? clampPercent(
-              (summary.perfectDays /
-                summary.days.filter((day) => !day.isFuture && day.total > 0).length) *
-                100
-            )
-          : 0,
+      consistency: calculateConsistency(
+        summary.perfectDays,
+        summary.days.filter((day) => !day.isFuture && day.total > 0).length
+      ),
+    };
+  },
+
+  getAchievements: async () => {
+    const [yearSummary, streak] = await Promise.all([
+      get().getYearSummary(),
+      get().getCurrentStreak(),
+    ]);
+
+    const completed = yearSummary.totalCompleted;
+    const perfectDays = yearSummary.perfectDays;
+
+    return [
+      {
+        id: 'first-loop',
+        title: 'Erster Loop',
+        description: 'Schließe deinen ersten Tagesring.',
+        icon: 'target',
+        unlocked: completed >= 1,
+        progress: Math.min(completed, 1),
+      },
+      {
+        id: 'three-day-streak',
+        title: '3-Tage-Fokus',
+        description: 'Drei perfekte Tage in Folge.',
+        icon: 'fire',
+        unlocked: streak >= 3,
+        progress: Math.min(streak / 3, 1),
+      },
+      {
+        id: 'ten-perfect-days',
+        title: 'Ruhige Konstanz',
+        description: 'Zehn perfekte Tage im Jahr.',
+        icon: 'leaf',
+        unlocked: perfectDays >= 10,
+        progress: Math.min(perfectDays / 10, 1),
+      },
+      {
+        id: 'fifty-completions',
+        title: 'Momentum',
+        description: '50 erfüllte Ziele insgesamt.',
+        icon: 'chart-timeline-variant',
+        unlocked: completed >= 50,
+        progress: Math.min(completed / 50, 1),
+      },
+    ];
+  },
+
+  getInsight: async () => {
+    const [week, month] = await Promise.all([get().getWeekSummary(), get().getMonthSummary()]);
+    if (week.average >= 85) {
+      return {
+        title: 'Starker Rhythmus',
+        body: 'Diese Woche läuft sehr stabil. Halte die Ziele bewusst klein genug, damit der Loop leicht bleibt.',
+        tone: 'success',
+      };
+    }
+
+    if (month.bestStreak >= 3) {
+      return {
+        title: 'Deine Serie trägt',
+        body: `Deine beste Monatsserie liegt bei ${month.bestStreak} Tagen. Ein klarer Abend-Check-in kann daraus Routine machen.`,
+        tone: 'focus',
+      };
+    }
+
+    return {
+      title: 'Ein Loop reicht',
+      body: 'Wähle heute einen kleinen Abschluss. Fortschritt entsteht, wenn der nächste Schritt leicht genug ist.',
+      tone: 'calm',
     };
   },
 }));

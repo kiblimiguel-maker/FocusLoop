@@ -65,7 +65,19 @@ export default function WeekScreen() {
   const [summary, setSummary] = useState<WeekSummary | null>(null);
 
   useEffect(() => {
-    getWeekSummary(currentDate).then(setSummary);
+    let active = true;
+
+    getWeekSummary(currentDate)
+      .then((nextSummary) => {
+        if (active) setSummary(nextSummary);
+      })
+      .catch(() => {
+        if (active) setSummary(null);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [currentDate, getWeekSummary, goals]);
 
   const bestDay = summary?.bestDay?.label ?? '-';

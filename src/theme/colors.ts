@@ -6,6 +6,13 @@ import { Platform, ViewStyle } from 'react-native';
  * and stronger contrast for a production mobile UI.
  */
 export const Colors = {
+  brandDeep: '#001715',
+  brandDeepSoft: '#06241f',
+  brandGreen: '#29b477',
+  brandDeepGreen: '#07784b',
+  brandGlow: '#82f070',
+  brandMint: '#cfeab2',
+
   primary: '#1a6b43',
   primaryContainer: '#38855a',
   primarySoft: '#dbeedb',

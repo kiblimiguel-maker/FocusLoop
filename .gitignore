@@ -39,3 +39,13 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Tests und lokale Reste
+test-results/
+playwright-report/
+.codex-serve.log
+desktop.ini
+Overview.url
+.env
+.env.*
+!.env.example

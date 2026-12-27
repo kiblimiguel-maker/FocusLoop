@@ -13,38 +13,101 @@ import * as Haptics from 'expo-haptics';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import GoalEditorModal from '../components/GoalEditorModal';
 import ProgressRing from '../components/ProgressRing';
-import { GoalInput, GoalWithEntry, useGoalStore } from '../store/useGoalStore';
+import {
+  useGoalStore,
+  type Achievement,
+  type GoalInput,
+  type GoalWithEntry,
+  type ProductivityInsight,
+} from '../store/useGoalStore';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
-import { formatLongDate } from '../utils/dates';
+import { addDays, formatLongDate, parseDateKey, toDateKey } from '../utils/dates';
+import { calculateGoalProgress } from '../utils/progress';
 
 export default function OverviewScreen() {
   const {
     goals,
     currentDate,
     loadGoals,
+    setCurrentDate,
     addGoal,
     updateGoal,
     deleteGoal,
     toggleGoalCompletion,
     getCurrentStreak,
+    getAchievements,
+    getInsight,
   } = useGoalStore();
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState<GoalWithEntry | null>(null);
   const [streak, setStreak] = useState(0);
+  const [achievements, setAchievements] = useState<Achievement[]>([]);
+  const [insight, setInsight] = useState<ProductivityInsight | null>(null);
 
   useEffect(() => {
     loadGoals(currentDate);
   }, [currentDate, loadGoals]);
 
   useEffect(() => {
-    getCurrentStreak(currentDate).then(setStreak);
+    let active = true;
+
+    getCurrentStreak(currentDate)
+      .then((nextStreak) => {
+        if (active) setStreak(nextStreak);
+      })
+      .catch(() => {
+        if (active) setStreak(0);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [currentDate, getCurrentStreak, goals]);
+
+  useEffect(() => {
+    let active = true;
+
+    Promise.all([getAchievements(), getInsight()])
+      .then(([nextAchievements, nextInsight]) => {
+        if (!active) return;
+        setAchievements(nextAchievements);
+        setInsight(nextInsight);
+      })
+      .catch(() => {
+        if (!active) return;
+        setAchievements([]);
+        setInsight(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [currentDate, getAchievements, getInsight, goals]);
 
   const completedGoals = goals.filter((goal) => goal.completed).length;
   const totalGoals = goals.length;
-  const progress = totalGoals > 0 ? (completedGoals / totalGoals) * 100 : 0;
+  const progress = calculateGoalProgress(completedGoals, totalGoals);
   const roundedProgress = Math.round(progress);
+  const todayKey = toDateKey();
+  const yesterdayKey = addDays(todayKey, -1);
+  const isToday = currentDate === todayKey;
+  const selectedDate = parseDateKey(currentDate);
+  const selectedDayLabel = isToday ? 'Heute' : currentDate === yesterdayKey ? 'Gestern' : 'Nachtrag';
+  const canMoveForward = currentDate < todayKey;
+  const dateChips = useMemo(
+    () =>
+      Array.from({ length: 7 }, (_, index) => {
+        const date = addDays(todayKey, index - 6);
+        const value = parseDateKey(date);
+        return {
+          date,
+          day: value.getDate(),
+          weekday: new Intl.DateTimeFormat('de-DE', { weekday: 'short' }).format(value).replace('.', ''),
+        };
+      }),
+    [todayKey]
+  );
 
   const greeting = useMemo(() => {
     const hour = new Date().getHours();
@@ -61,6 +124,12 @@ export default function OverviewScreen() {
   const openEdit = (goal: GoalWithEntry) => {
     setEditingGoal(goal);
     setEditorOpen(true);
+  };
+
+  const moveDate = async (amount: number) => {
+    const nextDate = addDays(currentDate, amount);
+    if (nextDate > todayKey) return;
+    await setCurrentDate(nextDate);
   };
 
   const handleSaveGoal = async (input: GoalInput) => {
@@ -105,8 +174,65 @@ export default function OverviewScreen() {
       >
         <View style={styles.headerSection}>
           <Text style={styles.greeting}>{greeting}</Text>
-          <Text style={styles.subtitle}>Finde deinen Fokus für heute.</Text>
+          <Text style={styles.subtitle}>
+            {isToday ? 'Finde deinen Fokus für heute.' : 'Trage deinen Tag in Ruhe nach.'}
+          </Text>
           <Text style={styles.dateText}>{formatLongDate(currentDate)}</Text>
+
+          <View style={styles.dateControl}>
+            <TouchableOpacity
+              style={styles.dateArrow}
+              onPress={() => moveDate(-1)}
+              activeOpacity={0.72}
+              accessibilityRole="button"
+              accessibilityLabel="Vorheriger Tag"
+            >
+              <MaterialCommunityIcons name="chevron-left" size={23} color={Colors.primary} />
+            </TouchableOpacity>
+            <View style={styles.selectedDatePill}>
+              <Text style={styles.selectedDateLabel}>{selectedDayLabel}</Text>
+              <Text style={styles.selectedDateValue}>
+                {selectedDate.toLocaleDateString('de-DE', { day: '2-digit', month: 'short' })}
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={[styles.dateArrow, !canMoveForward && styles.dateArrowDisabled]}
+              onPress={() => moveDate(1)}
+              disabled={!canMoveForward}
+              activeOpacity={0.72}
+              accessibilityRole="button"
+              accessibilityLabel="Nächster Tag"
+            >
+              <MaterialCommunityIcons
+                name="chevron-right"
+                size={23}
+                color={canMoveForward ? Colors.primary : Colors.outlineVariant}
+              />
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.dateChipRow}>
+            {dateChips.map((chip) => {
+              const active = chip.date === currentDate;
+              return (
+                <TouchableOpacity
+                  key={chip.date}
+                  style={[styles.dateChip, active && styles.dateChipActive]}
+                  onPress={() => setCurrentDate(chip.date)}
+                  activeOpacity={0.75}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Tag ${chip.date}`}
+                >
+                  <Text style={[styles.dateChipWeekday, active && styles.dateChipTextActive]}>
+                    {chip.date === todayKey ? 'Heute' : chip.weekday}
+                  </Text>
+                  <Text style={[styles.dateChipDay, active && styles.dateChipTextActive]}>
+                    {chip.day}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
 
         <View style={styles.ringSection}>
@@ -114,7 +240,7 @@ export default function OverviewScreen() {
             <ProgressRing progress={progress} size={252} strokeWidth={16} />
             <View style={styles.ringCenter}>
               <Text style={styles.ringPercentage}>{roundedProgress}%</Text>
-              <Text style={styles.ringLabel}>Heute</Text>
+              <Text style={styles.ringLabel}>{selectedDayLabel}</Text>
             </View>
           </View>
         </View>
@@ -132,13 +258,61 @@ export default function OverviewScreen() {
           </View>
         </View>
 
+        {insight ? (
+          <View style={[styles.insightCard, styles[`insight_${insight.tone}`]]}>
+            <View style={styles.insightIcon}>
+              <MaterialCommunityIcons name="lightbulb-on-outline" size={18} color={Colors.primary} />
+            </View>
+            <View style={styles.insightText}>
+              <Text style={styles.insightTitle}>{insight.title}</Text>
+              <Text style={styles.insightBody}>{insight.body}</Text>
+            </View>
+          </View>
+        ) : null}
+
+        <View style={styles.achievementGrid}>
+          {achievements.map((achievement) => (
+            <View
+              key={achievement.id}
+              style={[styles.achievementCard, achievement.unlocked && styles.achievementUnlocked]}
+            >
+              <View style={styles.achievementHeader}>
+                <View style={[styles.achievementIcon, !achievement.unlocked && styles.achievementIconLocked]}>
+                  <MaterialCommunityIcons
+                    name={achievement.icon as any}
+                    size={17}
+                    color={achievement.unlocked ? Colors.onPrimary : Colors.primary}
+                  />
+                </View>
+                <Text style={styles.achievementPercent}>{Math.round(achievement.progress * 100)}%</Text>
+              </View>
+              <Text style={styles.achievementTitle}>{achievement.title}</Text>
+              <Text style={styles.achievementDescription}>{achievement.description}</Text>
+              <View style={styles.achievementTrack}>
+                <View
+                  style={[
+                    styles.achievementFill,
+                    { width: `${Math.round(achievement.progress * 100)}%` },
+                  ]}
+                />
+              </View>
+            </View>
+          ))}
+        </View>
+
         <View style={styles.goalsSection}>
           <View style={styles.goalsSectionHeader}>
             <View>
               <Text style={styles.sectionTitle}>Tagesziele</Text>
               <Text style={styles.sectionSubtitle}>Tippen zum Abhaken</Text>
             </View>
-            <TouchableOpacity style={styles.addButton} onPress={openCreate} activeOpacity={0.78}>
+            <TouchableOpacity
+              style={styles.addButton}
+              onPress={openCreate}
+              activeOpacity={0.78}
+              accessibilityRole="button"
+              accessibilityLabel="Neues Ziel erstellen"
+            >
               <MaterialCommunityIcons name="plus" size={22} color={Colors.onPrimary} />
             </TouchableOpacity>
           </View>
@@ -148,7 +322,9 @@ export default function OverviewScreen() {
               <View style={styles.emptyIcon}>
                 <MaterialCommunityIcons name="target" size={34} color={Colors.primary} />
               </View>
-              <Text style={styles.emptyText}>Noch keine Ziele für heute.</Text>
+              <Text style={styles.emptyText}>
+                {isToday ? 'Noch keine Ziele für heute.' : 'Keine aktiven Ziele an diesem Tag.'}
+              </Text>
               <TouchableOpacity style={styles.emptyButton} onPress={openCreate} activeOpacity={0.78}>
                 <Text style={styles.emptyButtonText}>Erstes Ziel erstellen</Text>
               </TouchableOpacity>
@@ -160,6 +336,8 @@ export default function OverviewScreen() {
                   style={styles.goalTouchable}
                   onPress={() => handleToggle(goal)}
                   activeOpacity={0.74}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${goal.title} ${goal.completed ? 'als offen markieren' : 'abhaken'}`}
                 >
                   <View style={[styles.goalIcon, { backgroundColor: `${goal.color}18` }]}>
                     <MaterialCommunityIcons name={goal.icon as any} size={22} color={goal.color} />
@@ -191,6 +369,8 @@ export default function OverviewScreen() {
                     style={styles.actionButton}
                     onPress={() => openEdit(goal)}
                     activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${goal.title} bearbeiten`}
                   >
                     <MaterialCommunityIcons name="pencil-outline" size={18} color={Colors.onSurfaceVariant} />
                   </TouchableOpacity>
@@ -198,6 +378,8 @@ export default function OverviewScreen() {
                     style={styles.actionButton}
                     onPress={() => handleDelete(goal)}
                     activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${goal.title} löschen`}
                   >
                     <MaterialCommunityIcons name="trash-can-outline" size={18} color={Colors.outline} />
                   </TouchableOpacity>
@@ -260,6 +442,89 @@ const styles = StyleSheet.create({
     marginTop: Spacing.stackSm,
     textTransform: 'uppercase',
   },
+  dateControl: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 16,
+  },
+  dateArrow: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: Colors.surfaceContainerLowest,
+    borderWidth: 1,
+    borderColor: Colors.outlineSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Shadows.soft,
+  },
+  dateArrowDisabled: {
+    opacity: 0.52,
+  },
+  selectedDatePill: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.surfaceContainerLowest,
+    borderWidth: 1,
+    borderColor: Colors.outlineSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  selectedDateLabel: {
+    fontSize: FontSizes.labelSm,
+    fontWeight: '900',
+    color: Colors.primary,
+    letterSpacing: 0,
+    textTransform: 'uppercase',
+  },
+  selectedDateValue: {
+    marginTop: 1,
+    fontSize: FontSizes.bodyMd,
+    fontWeight: '900',
+    color: Colors.onSurface,
+    letterSpacing: 0,
+  },
+  dateChipRow: {
+    width: '100%',
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 12,
+  },
+  dateChip: {
+    flex: 1,
+    minHeight: 54,
+    borderRadius: Radii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 250, 243, 0.46)',
+    borderWidth: 1,
+    borderColor: 'rgba(88, 97, 84, 0.08)',
+  },
+  dateChipActive: {
+    backgroundColor: Colors.brandDeep,
+    borderColor: Colors.brandDeep,
+  },
+  dateChipWeekday: {
+    fontSize: 9,
+    fontWeight: '900',
+    color: Colors.onSurfaceVariant,
+    letterSpacing: 0,
+    textTransform: 'uppercase',
+  },
+  dateChipDay: {
+    marginTop: 3,
+    fontSize: FontSizes.bodySm,
+    fontWeight: '900',
+    color: Colors.onSurface,
+    letterSpacing: 0,
+  },
+  dateChipTextActive: {
+    color: Colors.brandMint,
+  },
   ringSection: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -295,7 +560,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'center',
     gap: 12,
-    marginBottom: Spacing.sectionGap,
+    marginBottom: Spacing.gutterCard,
   },
   metricPill: {
     minWidth: 128,
@@ -321,6 +586,121 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: Colors.onSurfaceVariant,
     letterSpacing: 0,
+  },
+  insightCard: {
+    flexDirection: 'row',
+    gap: 12,
+    borderRadius: Radii.lg,
+    padding: 16,
+    marginBottom: Spacing.gutterCard,
+    borderWidth: 1,
+    borderColor: Colors.outlineSoft,
+    ...Shadows.soft,
+  },
+  insight_calm: {
+    backgroundColor: Colors.surfaceContainerLowest,
+  },
+  insight_success: {
+    backgroundColor: '#eef8e8',
+  },
+  insight_focus: {
+    backgroundColor: Colors.tertiarySoft,
+  },
+  insightIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  insightText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  insightTitle: {
+    fontSize: FontSizes.bodyMd,
+    fontWeight: '900',
+    color: Colors.onSurface,
+    letterSpacing: 0,
+  },
+  insightBody: {
+    marginTop: 5,
+    fontSize: FontSizes.bodySm,
+    lineHeight: 21,
+    color: Colors.onSurfaceVariant,
+    letterSpacing: 0,
+  },
+  achievementGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginBottom: Spacing.sectionGap,
+  },
+  achievementCard: {
+    flexGrow: 1,
+    flexBasis: '47%',
+    minHeight: 138,
+    borderRadius: Radii.lg,
+    padding: 14,
+    backgroundColor: Colors.surfaceContainerLowest,
+    borderWidth: 1,
+    borderColor: Colors.outlineSoft,
+    ...Shadows.soft,
+  },
+  achievementUnlocked: {
+    borderColor: 'rgba(26, 107, 67, 0.28)',
+    backgroundColor: '#f6fbf2',
+  },
+  achievementHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  achievementIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  achievementIconLocked: {
+    backgroundColor: Colors.primarySoft,
+  },
+  achievementPercent: {
+    fontSize: FontSizes.labelSm,
+    fontWeight: '900',
+    color: Colors.primary,
+    letterSpacing: 0,
+  },
+  achievementTitle: {
+    fontSize: FontSizes.bodySm,
+    fontWeight: '900',
+    color: Colors.onSurface,
+    letterSpacing: 0,
+  },
+  achievementDescription: {
+    marginTop: 4,
+    minHeight: 36,
+    fontSize: FontSizes.labelSm,
+    lineHeight: 17,
+    color: Colors.onSurfaceVariant,
+    letterSpacing: 0,
+  },
+  achievementTrack: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: Colors.surfaceContainerHigh,
+    overflow: 'hidden',
+    marginTop: 12,
+  },
+  achievementFill: {
+    height: '100%',
+    minWidth: 3,
+    borderRadius: 3,
+    backgroundColor: Colors.primary,
   },
   goalsSection: {
     gap: Spacing.stackMd,
