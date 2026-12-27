@@ -127,6 +127,7 @@ interface GoalState {
   refreshTodayIfNeeded: () => Promise<void>;
 
   getDayProgress: (date?: string) => Promise<DayProgress>;
+  getRecentDays: (dates: string[]) => Promise<DayProgress[]>;
   getCurrentStreak: (date?: string) => Promise<number>;
   getWeekSummary: (date?: string) => Promise<WeekSummary>;
   getMonthSummary: (year?: number, monthIndex?: number) => Promise<MonthSummary>;
@@ -226,6 +227,8 @@ async function getRangePerformance(startDate: string, endDate: string, dates: st
   const [allGoals, entries] = await Promise.all([getAllGoals(true), getEntriesBetween(startDate, endDate)]);
   return getPerformanceForDates(allGoals, entries, dates);
 }
+
+const STREAK_LOOKBACK_DAYS = 730;
 
 let followToday = true;
 
@@ -375,9 +378,13 @@ export const useGoalStore = create<GoalState>((set, get) => ({
     return days[0];
   },
 
+  getRecentDays: (dates) => getRangePerformance(dates[0], dates[dates.length - 1], dates),
+
   getCurrentStreak: async (date = toDateKey()) => {
-    const year = parseDateKey(date).getFullYear();
-    const dates = getYearDates(year).filter((day) => day <= date);
+    // Über den Jahreswechsel hinweg zählen, sonst beginnt jede Serie am 1. Januar neu
+    const dates = Array.from({ length: STREAK_LOOKBACK_DAYS }, (_, index) =>
+      addDays(date, index - STREAK_LOOKBACK_DAYS + 1)
+    );
     const days = await getRangePerformance(dates[0], date, dates);
     const today = days[days.length - 1];
     let cursor = today?.isPerfect ? days.length - 1 : days.length - 2;

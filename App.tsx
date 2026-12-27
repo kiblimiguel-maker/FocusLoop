@@ -123,7 +123,7 @@ function TopHeader() {
   return (
     <View style={[headerStyles.container, { paddingTop: insets.top + 10 }]}>
       <View style={headerStyles.logo}>
-        <BrandMark size={34} />
+        <BrandMark size={38} />
       </View>
       <View style={headerStyles.titleBlock}>
         <Text style={headerStyles.title} numberOfLines={1}>FocusLoop</Text>
@@ -141,8 +141,8 @@ function TopHeader() {
 function LoadingScreen() {
   return (
     <View style={loadingStyles.container}>
-      <View style={loadingStyles.logoCircle}>
-        <BrandMark size={70} />
+      <View style={loadingStyles.logo}>
+        <BrandMark size={96} />
       </View>
       <Text style={loadingStyles.title}>FocusLoop</Text>
       <ActivityIndicator size="small" color={Colors.primary} style={loadingStyles.loader} />
@@ -320,21 +320,16 @@ const headerStyles = StyleSheet.create({
     borderBottomColor: 'rgba(255, 250, 243, 0.45)',
   },
   logo: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: 'center',
-    justifyContent: 'center',
+    marginRight: 11,
   },
   titleBlock: {
     flex: 1,
-    alignItems: 'center',
     minWidth: 0,
   },
   title: {
     fontSize: 24,
-    fontWeight: '900',
-    letterSpacing: 0,
+    fontWeight: '800',
+    letterSpacing: -0.6,
     color: Colors.brandDeep,
   },
   subtitle: {
@@ -363,15 +358,8 @@ const loadingStyles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: Colors.warmBackground,
   },
-  logoCircle: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
-    backgroundColor: Colors.brandDeep,
-    alignItems: 'center',
-    justifyContent: 'center',
+  logo: {
     marginBottom: 16,
-    ...Shadows.soft,
   },
   title: {
     fontSize: 36,
