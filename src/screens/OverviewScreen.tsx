@@ -11,6 +11,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import BrandMark from '../components/BrandMark';
 import GoalCard from '../components/GoalCard';
 import GoalEditorModal from '../components/GoalEditorModal';
 import ProgressRing from '../components/ProgressRing';
@@ -327,8 +328,8 @@ export default function OverviewScreen() {
 
             {goals.length === 0 ? (
               <View style={styles.emptyState}>
-                <View style={styles.emptyIcon}>
-                  <MaterialCommunityIcons name="target" size={34} color={Colors.primary} />
+                <View style={styles.emptyMark}>
+                  <BrandMark size={64} />
                 </View>
                 <Text style={styles.emptyText}>
                   {isToday ? 'Noch keine Ziele für heute.' : 'Keine aktiven Ziele an diesem Tag.'}
@@ -369,11 +370,19 @@ export default function OverviewScreen() {
               >
                 <View style={styles.achievementHeader}>
                   <View style={[styles.achievementIcon, !achievement.unlocked && styles.achievementIconLocked]}>
-                    <MaterialCommunityIcons
-                      name={achievement.icon as any}
-                      size={17}
-                      color={achievement.unlocked ? Colors.onPrimary : Colors.primary}
-                    />
+                    {achievement.id === 'first-loop' ? (
+                      <BrandMark
+                        size={19}
+                        color={achievement.unlocked ? Colors.onPrimary : Colors.primary}
+                        dotColor={achievement.unlocked ? Colors.brandGlow : Colors.primary}
+                      />
+                    ) : (
+                      <MaterialCommunityIcons
+                        name={achievement.icon as any}
+                        size={17}
+                        color={achievement.unlocked ? Colors.onPrimary : Colors.primary}
+                      />
+                    )}
                   </View>
                   <Text style={styles.achievementPercent}>{Math.round(achievement.progress * 100)}%</Text>
                 </View>
@@ -782,13 +791,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.outlineSoft,
     ...Shadows.soft,
   },
-  emptyIcon: {
-    width: 66,
-    height: 66,
-    borderRadius: 33,
-    backgroundColor: Colors.primarySoft,
-    alignItems: 'center',
-    justifyContent: 'center',
+  emptyMark: {
     marginBottom: 14,
   },
   emptyText: {

@@ -2,12 +2,18 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import Svg, { Path } from 'react-native-svg';
+import BrandMark from '../components/BrandMark';
 import ProgressRing from '../components/ProgressRing';
 import { CountUp, PopIn, PressableScale, useVisible } from '../components/motion';
 import { DayProgress, MonthSummary, useGoalStore } from '../store/useGoalStore';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
 import { DESKTOP_CONTENT_WIDTH, useIsDesktop } from '../theme/layout';
+import { loopPath } from '../utils/loopPath';
 import { formatMonthYear, getMonthDay, parseDateKey } from '../utils/dates';
+
+/** Perfekte Tage tragen das Logo als Ring um die Zahl. */
+const PERFECT_LOOP = loopPath(50, 38, 8, 40, 4);
 
 const WEEKDAY_HEADERS = ['MO', 'DI', 'MI', 'DO', 'FR', 'SA', 'SO'];
 
@@ -151,6 +157,11 @@ export default function MonthScreen() {
                       accessibilityRole="button"
                       accessibilityLabel={`${getMonthDay(item.date)}. öffnen, ${item.completed} von ${item.total} Zielen erledigt`}
                     >
+                      {item.isPerfect ? (
+                        <Svg style={StyleSheet.absoluteFill} viewBox="0 0 100 100">
+                          <Path d={PERFECT_LOOP} fill={Colors.brandGlow} />
+                        </Svg>
+                      ) : null}
                       <Text style={[styles.dayText, getLevelTextStyle(item.level)]}>
                         {getMonthDay(item.date)}
                       </Text>
@@ -172,6 +183,10 @@ export default function MonthScreen() {
               <View style={[styles.legendDot, styles.levelPerfect]} />
             </View>
             <Text style={styles.legendText}>Mehr</Text>
+            <View style={styles.legendPerfect}>
+              <BrandMark size={16} />
+              <Text style={styles.legendText}>Alles geschafft</Text>
+            </View>
           </View>
         </View>
 
@@ -377,6 +392,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 4,
   },
+  legendPerfect: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginLeft: 10,
+  },
   legendDot: {
     width: 16,
     height: 16,
@@ -391,7 +412,8 @@ const styles = StyleSheet.create({
     minHeight: 116,
     backgroundColor: Colors.surfaceContainerLowest,
     borderRadius: Radii.lg,
-    padding: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 10,
     borderWidth: 1,
     borderColor: Colors.outlineSoft,
     justifyContent: 'space-between',

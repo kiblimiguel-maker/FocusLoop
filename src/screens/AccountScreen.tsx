@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import BrandMark from '../components/BrandMark';
+import InstallCard from '../components/InstallCard';
 import { useAuthStore } from '../store/useAuthStore';
 import { useGoalStore } from '../store/useGoalStore';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
@@ -40,6 +41,8 @@ export default function AccountScreen() {
           {user?.email ?? (localMode ? 'Lokaler Modus' : 'Nicht eingeloggt')}
         </Text>
       </View>
+
+      <InstallCard />
 
       <View style={[styles.cards, isDesktop && styles.cardsDesktop]}>
         <View style={[styles.card, isDesktop && styles.cardDesktop]}>

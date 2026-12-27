@@ -14,6 +14,7 @@ import { StatusBar } from 'expo-status-bar';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import BrandMark from './src/components/BrandMark';
 import ErrorBoundary from './src/components/ErrorBoundary';
+import InstallCard from './src/components/InstallCard';
 import LoopLoader from './src/components/LoopLoader';
 import { PressableScale, SlidingHighlight, useLayouts } from './src/components/motion';
 import { finishBoot } from './src/lib/boot';
@@ -44,12 +45,14 @@ const TAB_CONFIG: {
   label: string;
   icon: string;
   iconActive: string;
+  /** Die Seite zeigt die Installation schon selbst. */
+  hidesInstall?: boolean;
 }[] = [
   { name: 'Overview', label: 'Übersicht', icon: 'view-dashboard-outline', iconActive: 'view-dashboard' },
   { name: 'Week', label: 'Woche', icon: 'calendar-week-outline', iconActive: 'calendar-week' },
   { name: 'Month', label: 'Monat', icon: 'calendar-month-outline', iconActive: 'calendar-month' },
   { name: 'Year', label: 'Jahr', icon: 'calendar-text-outline', iconActive: 'calendar-text' },
-  { name: 'Account', label: 'Konto', icon: 'account-circle-outline', iconActive: 'account-circle' },
+  { name: 'Account', label: 'Konto', icon: 'account-circle-outline', iconActive: 'account-circle', hidesInstall: true },
 ];
 
 function CustomTabBar({ state, navigation }: any) {
@@ -97,11 +100,19 @@ function CustomTabBar({ state, navigation }: any) {
               accessibilityState={{ selected: isFocused }}
               scaleTo={0.92}
             >
-              <MaterialCommunityIcons
-                name={(isFocused ? config.iconActive : config.icon) as any}
-                size={23}
-                color={isFocused ? Colors.primary : Colors.outline}
-              />
+              {config.name === 'Overview' ? (
+                <BrandMark
+                  size={23}
+                  color={isFocused ? Colors.brandDeepGreen : Colors.outline}
+                  dotColor={isFocused ? Colors.brandGreen : Colors.outline}
+                />
+              ) : (
+                <MaterialCommunityIcons
+                  name={(isFocused ? config.iconActive : config.icon) as any}
+                  size={23}
+                  color={isFocused ? Colors.primary : Colors.outline}
+                />
+              )}
               <Text
                 style={[
                   tabStyles.tabLabel,
@@ -115,6 +126,11 @@ function CustomTabBar({ state, navigation }: any) {
           );
         })}
       </View>
+      {isDesktop && !TAB_CONFIG[state.index].hidesInstall ? (
+        <View style={tabStyles.sideInstall}>
+          <InstallCard compact />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -272,6 +288,10 @@ const tabStyles = StyleSheet.create({
     backgroundColor: Colors.warmBackground,
     borderRightWidth: 1,
     borderRightColor: 'rgba(255, 250, 243, 0.45)',
+  },
+  sideInstall: {
+    marginTop: 'auto',
+    paddingBottom: 18,
   },
   sideBar: {
     gap: 6,
