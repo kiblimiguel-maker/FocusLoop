@@ -53,7 +53,7 @@ export default function AuthScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.hero}>
-          <BrandMark size={84} showWordmark tone="light" />
+          <BrandMark size={84} showWordmark />
           <Text style={styles.heroText}>
             Dein täglicher Loop für Disziplin, Motivation und ruhigen Fortschritt.
           </Text>

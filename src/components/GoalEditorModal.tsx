@@ -26,9 +26,10 @@ interface GoalEditorModalProps {
   goal?: GoalWithEntry | null;
   onClose: () => void;
   onSave: (input: GoalInput) => Promise<void>;
+  onDelete?: () => void;
 }
 
-export default function GoalEditorModal({ visible, goal, onClose, onSave }: GoalEditorModalProps) {
+export default function GoalEditorModal({ visible, goal, onClose, onSave, onDelete }: GoalEditorModalProps) {
   const isDesktop = useIsDesktop();
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
@@ -188,6 +189,16 @@ export default function GoalEditorModal({ visible, goal, onClose, onSave }: Goal
             <MaterialCommunityIcons name="check" size={20} color={Colors.onPrimary} />
             <Text style={styles.saveButtonText}>{saving ? 'Speichert...' : 'Speichern'}</Text>
           </TouchableOpacity>
+          {isEditing && onDelete ? (
+            <TouchableOpacity
+              style={styles.deleteButton}
+              onPress={onDelete}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+            >
+              <Text style={styles.deleteButtonText}>Ziel löschen</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -363,6 +374,17 @@ const styles = StyleSheet.create({
   },
   saveButtonDisabled: {
     opacity: 0.45,
+  },
+  deleteButton: {
+    minHeight: 44,
+    marginTop: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteButtonText: {
+    fontSize: FontSizes.bodySm,
+    fontWeight: '700',
+    color: Colors.error,
   },
   saveButtonText: {
     fontSize: FontSizes.bodyMd,

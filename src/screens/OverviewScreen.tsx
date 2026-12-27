@@ -17,6 +17,7 @@ import ProgressRing from '../components/ProgressRing';
 import {
   useGoalStore,
   type Achievement,
+  type DayProgress,
   type GoalInput,
   type GoalWithEntry,
   type ProductivityInsight,
@@ -39,6 +40,7 @@ export default function OverviewScreen() {
     deleteGoal,
     toggleGoalCompletion,
     getCurrentStreak,
+    getRecentDays,
     getAchievements,
     getInsight,
   } = useGoalStore();
@@ -46,6 +48,7 @@ export default function OverviewScreen() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState<GoalWithEntry | null>(null);
   const [streak, setStreak] = useState(0);
+  const [recentDays, setRecentDays] = useState<Record<string, DayProgress>>({});
   const [achievements, setAchievements] = useState<Achievement[]>([]);
   const [insight, setInsight] = useState<ProductivityInsight | null>(null);
 
@@ -96,7 +99,6 @@ export default function OverviewScreen() {
   const todayKey = toDateKey();
   const yesterdayKey = addDays(todayKey, -1);
   const isToday = currentDate === todayKey;
-  const selectedDate = parseDateKey(currentDate);
   const selectedDayLabel = isToday ? 'Heute' : currentDate === yesterdayKey ? 'Gestern' : 'Nachtrag';
   const canMoveForward = currentDate < todayKey;
   const dateChips = useMemo(
@@ -112,6 +114,25 @@ export default function OverviewScreen() {
       }),
     [todayKey]
   );
+
+  useEffect(() => {
+    let active = true;
+
+    getRecentDays(dateChips.map((chip) => chip.date))
+      .then((days) => {
+        if (active) setRecentDays(Object.fromEntries(days.map((day) => [day.date, day])));
+      })
+      .catch(() => {
+        if (active) setRecentDays({});
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [dateChips, getRecentDays, goals]);
+
+  const openGoals = totalGoals - completedGoals;
+  const ringLabel = totalGoals === 0 ? 'Keine Ziele' : openGoals === 0 ? 'Geschafft' : `Noch ${openGoals} offen`;
 
   const greeting = useMemo(() => {
     const hour = new Date().getHours();
@@ -153,7 +174,10 @@ export default function OverviewScreen() {
   };
 
   const handleDelete = (goal: GoalWithEntry) => {
-    const remove = () => deleteGoal(goal.id);
+    const remove = async () => {
+      await deleteGoal(goal.id);
+      setEditorOpen(false);
+    };
 
     if (Platform.OS === 'web') {
       if (window.confirm(`"${goal.title}" wirklich löschen?`)) remove();
@@ -186,7 +210,6 @@ export default function OverviewScreen() {
             <Text style={styles.subtitle}>
               {isToday ? 'Finde deinen Fokus für heute.' : 'Trage deinen Tag in Ruhe nach.'}
             </Text>
-            <Text style={styles.dateText}>{formatLongDate(currentDate)}</Text>
 
             <View style={styles.dateControl}>
               <TouchableOpacity
@@ -200,9 +223,7 @@ export default function OverviewScreen() {
               </TouchableOpacity>
               <View style={styles.selectedDatePill}>
                 <Text style={styles.selectedDateLabel}>{selectedDayLabel}</Text>
-                <Text style={styles.selectedDateValue}>
-                  {selectedDate.toLocaleDateString('de-DE', { day: '2-digit', month: 'short' })}
-                </Text>
+                <Text style={styles.selectedDateValue} numberOfLines={1}>{formatLongDate(currentDate)}</Text>
               </View>
               <TouchableOpacity
                 style={[styles.dateArrow, !canMoveForward && styles.dateArrowDisabled]}
@@ -223,6 +244,7 @@ export default function OverviewScreen() {
             <View style={styles.dateChipRow}>
               {dateChips.map((chip) => {
                 const active = chip.date === currentDate;
+                const day = recentDays[chip.date];
                 return (
                   <TouchableOpacity
                     key={chip.date}
@@ -230,7 +252,8 @@ export default function OverviewScreen() {
                     onPress={() => setCurrentDate(chip.date)}
                     activeOpacity={0.75}
                     accessibilityRole="button"
-                    accessibilityLabel={`Tag ${chip.date}`}
+                    accessibilityLabel={`Tag ${chip.date}${day?.total ? `, ${day.completed} von ${day.total} Zielen erledigt` : ''}`}
+                    accessibilityState={{ selected: active }}
                   >
                     <Text style={[styles.dateChipWeekday, active && styles.dateChipTextActive]}>
                       {chip.date === todayKey ? 'Heute' : chip.weekday}
@@ -238,6 +261,15 @@ export default function OverviewScreen() {
                     <Text style={[styles.dateChipDay, active && styles.dateChipTextActive]}>
                       {chip.day}
                     </Text>
+                    <View style={[styles.dateChipTrack, active && styles.dateChipTrackActive]}>
+                      <View
+                        style={[
+                          styles.dateChipFill,
+                          active && styles.dateChipFillActive,
+                          { width: `${day?.percentage ?? 0}%` },
+                        ]}
+                      />
+                    </View>
                   </TouchableOpacity>
                 );
               })}
@@ -246,10 +278,10 @@ export default function OverviewScreen() {
 
           <View style={styles.ringSection}>
             <View style={styles.ringShell}>
-              <ProgressRing progress={progress} size={182} strokeWidth={13} />
+              <ProgressRing progress={progress} size={186} strokeWidth={17} />
               <View style={styles.ringCenter}>
                 <Text style={styles.ringPercentage}>{roundedProgress}%</Text>
-                <Text style={styles.ringLabel}>{selectedDayLabel}</Text>
+                <Text style={styles.ringLabel}>{ringLabel}</Text>
               </View>
             </View>
           </View>
@@ -327,31 +359,19 @@ export default function OverviewScreen() {
 
                     <View style={[styles.checkbox, goal.completed && styles.checkboxCompleted]}>
                       {goal.completed ? (
-                        <MaterialCommunityIcons name="check" size={16} color={Colors.onPrimary} />
+                        <MaterialCommunityIcons name="check" size={18} color={Colors.onPrimary} />
                       ) : null}
                     </View>
                   </TouchableOpacity>
-
-                  <View style={styles.goalActions}>
-                    <TouchableOpacity
-                      style={styles.actionButton}
-                      onPress={() => openEdit(goal)}
-                      activeOpacity={0.7}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${goal.title} bearbeiten`}
-                    >
-                      <MaterialCommunityIcons name="pencil-outline" size={18} color={Colors.onSurfaceVariant} />
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.actionButton}
-                      onPress={() => handleDelete(goal)}
-                      activeOpacity={0.7}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${goal.title} löschen`}
-                    >
-                      <MaterialCommunityIcons name="trash-can-outline" size={18} color={Colors.outline} />
-                    </TouchableOpacity>
-                  </View>
+                  <TouchableOpacity
+                    style={styles.editButton}
+                    onPress={() => openEdit(goal)}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${goal.title} bearbeiten`}
+                  >
+                    <MaterialCommunityIcons name="pencil-outline" size={19} color={Colors.outline} />
+                  </TouchableOpacity>
                 </View>
               ))
             )}
@@ -406,6 +426,7 @@ export default function OverviewScreen() {
         goal={editingGoal}
         onClose={() => setEditorOpen(false)}
         onSave={handleSaveGoal}
+        onDelete={editingGoal ? () => handleDelete(editingGoal) : undefined}
       />
     </KeyboardAvoidingView>
   );
@@ -458,14 +479,6 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     textAlign: 'center',
     letterSpacing: 0,
-  },
-  dateText: {
-    fontSize: FontSizes.labelSm,
-    fontWeight: '800',
-    color: Colors.primary,
-    letterSpacing: 0,
-    marginTop: Spacing.unit,
-    textTransform: 'uppercase',
   },
   dateControl: {
     width: '100%',
@@ -546,6 +559,25 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     color: Colors.onSurface,
     letterSpacing: 0,
+  },
+  dateChipTrack: {
+    width: 22,
+    height: 4,
+    borderRadius: 2,
+    marginTop: 5,
+    backgroundColor: 'rgba(88, 97, 84, 0.16)',
+    overflow: 'hidden',
+  },
+  dateChipTrackActive: {
+    backgroundColor: 'rgba(207, 234, 178, 0.22)',
+  },
+  dateChipFill: {
+    height: '100%',
+    borderRadius: 2,
+    backgroundColor: Colors.brandGreen,
+  },
+  dateChipFillActive: {
+    backgroundColor: Colors.brandGlow,
   },
   dateChipTextActive: {
     color: Colors.brandMint,
@@ -766,14 +798,20 @@ const styles = StyleSheet.create({
         }),
   },
   goalCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     backgroundColor: Colors.surfaceContainerLowest,
     borderRadius: Radii.lg,
     padding: 14,
+    paddingRight: 6,
     borderWidth: 1,
     borderColor: Colors.outlineSoft,
     ...Shadows.soft,
   },
   goalTouchable: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
@@ -820,9 +858,9 @@ const styles = StyleSheet.create({
     letterSpacing: 0,
   },
   checkbox: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     borderWidth: 2,
     borderColor: Colors.outlineVariant,
     alignItems: 'center',
@@ -832,19 +870,11 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
     borderColor: Colors.primary,
   },
-  goalActions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 4,
-    marginTop: 8,
-  },
-  actionButton: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+  editButton: {
+    width: 40,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.surfaceContainerLow,
   },
   emptyState: {
     alignItems: 'center',
