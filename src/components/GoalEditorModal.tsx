@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
+import { useIsDesktop } from '../theme/layout';
 import { GoalInput, GoalWithEntry } from '../store/useGoalStore';
 import { GOAL_CATEGORY_MAX_LENGTH, GOAL_TITLE_MAX_LENGTH } from '../utils/goalValidation';
 
@@ -28,6 +29,7 @@ interface GoalEditorModalProps {
 }
 
 export default function GoalEditorModal({ visible, goal, onClose, onSave }: GoalEditorModalProps) {
+  const isDesktop = useIsDesktop();
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
   const [icon, setIcon] = useState(ICON_OPTIONS[0]);
@@ -72,12 +74,12 @@ export default function GoalEditorModal({ visible, goal, onClose, onSave }: Goal
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardAvoidingView
-        style={styles.overlay}
+        style={[styles.overlay, isDesktop && styles.overlayDesktop]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <Pressable style={styles.backdrop} onPress={onClose} />
-        <View style={styles.sheet}>
-          <View style={styles.sheetHandle} />
+        <View style={[styles.sheet, isDesktop && styles.sheetDesktop]}>
+          {isDesktop ? null : <View style={styles.sheetHandle} />}
           <View style={styles.header}>
             <View>
               <Text style={styles.title}>{isEditing ? 'Ziel bearbeiten' : 'Neues Ziel'}</Text>
@@ -210,6 +212,15 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: Platform.OS === 'ios' ? 34 : 22,
     ...Shadows.large,
+  },
+  overlayDesktop: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  sheetDesktop: {
+    width: 520,
+    borderRadius: 28,
+    paddingTop: 24,
   },
   sheetHandle: {
     width: 42,

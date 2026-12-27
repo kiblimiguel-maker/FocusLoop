@@ -18,6 +18,7 @@ import ErrorBoundary from './src/components/ErrorBoundary';
 import { useAuthStore } from './src/store/useAuthStore';
 import { useGoalStore } from './src/store/useGoalStore';
 import { Colors, FontSizes, Radii, Shadows } from './src/theme/colors';
+import { useIsDesktop } from './src/theme/layout';
 
 import AccountScreen from './src/screens/AccountScreen';
 import AuthScreen from './src/screens/AuthScreen';
@@ -51,10 +52,17 @@ const TAB_CONFIG: {
 
 function CustomTabBar({ state, navigation }: any) {
   const insets = useSafeAreaInsets();
+  const isDesktop = useIsDesktop();
 
   return (
-    <View style={[tabStyles.container, { paddingBottom: Math.max(insets.bottom, 10) }]}>
-      <View style={tabStyles.bar}>
+    <View
+      style={
+        isDesktop
+          ? [tabStyles.side, { paddingTop: insets.top + 92 }]
+          : [tabStyles.container, { paddingBottom: Math.max(insets.bottom, 10) }]
+      }
+    >
+      <View style={isDesktop ? tabStyles.sideBar : tabStyles.bar}>
         {state.routes.map((route: any, index: number) => {
           const isFocused = state.index === index;
           const config = TAB_CONFIG[index];
@@ -74,7 +82,9 @@ function CustomTabBar({ state, navigation }: any) {
             <TouchableOpacity
               key={route.key}
               onPress={onPress}
-              style={[tabStyles.tab, isFocused && tabStyles.tabActive]}
+              style={[isDesktop ? tabStyles.sideTab : tabStyles.tab, isFocused && tabStyles.tabActive]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isFocused }}
               activeOpacity={0.72}
             >
               <MaterialCommunityIcons
@@ -82,7 +92,13 @@ function CustomTabBar({ state, navigation }: any) {
                 size={23}
                 color={isFocused ? Colors.primary : Colors.outline}
               />
-              <Text style={[tabStyles.tabLabel, isFocused && tabStyles.tabLabelActive]}>
+              <Text
+                style={[
+                  tabStyles.tabLabel,
+                  isDesktop && tabStyles.sideTabLabel,
+                  isFocused && tabStyles.tabLabelActive,
+                ]}
+              >
                 {config.label}
               </Text>
             </TouchableOpacity>
@@ -135,6 +151,7 @@ function LoadingScreen() {
 }
 
 function AppShell() {
+  const isDesktop = useIsDesktop();
   const initializeAuth = useAuthStore((state) => state.initialize);
   const authInitialized = useAuthStore((state) => state.initialized);
   const user = useAuthStore((state) => state.user);
@@ -184,13 +201,13 @@ function AppShell() {
   }
 
   return (
-    <NavigationContainer>
+    <NavigationContainer documentTitle={{ formatter: () => 'FocusLoop' }}>
       <View style={styles.app}>
         <StatusBar style="dark" />
         <TopHeader />
         <Tab.Navigator
           tabBar={(props) => <CustomTabBar {...props} />}
-          screenOptions={{ headerShown: false }}
+          screenOptions={{ headerShown: false, tabBarPosition: isDesktop ? 'left' : 'bottom' }}
         >
           <Tab.Screen name="Overview" component={OverviewScreen} />
           <Tab.Screen name="Week" component={WeekScreen} />
@@ -221,6 +238,27 @@ const styles = StyleSheet.create({
 });
 
 const tabStyles = StyleSheet.create({
+  side: {
+    width: 208,
+    paddingHorizontal: 14,
+    backgroundColor: Colors.warmBackground,
+    borderRightWidth: 1,
+    borderRightColor: 'rgba(255, 250, 243, 0.45)',
+  },
+  sideBar: {
+    gap: 6,
+  },
+  sideTab: {
+    minHeight: 50,
+    borderRadius: Radii.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+  },
+  sideTabLabel: {
+    fontSize: FontSizes.bodyMd,
+  },
   container: {
     alignItems: 'center',
     paddingHorizontal: 10,

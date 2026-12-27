@@ -4,6 +4,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import ProgressRing from '../components/ProgressRing';
 import { DayProgress, WeekSummary, useGoalStore } from '../store/useGoalStore';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
+import { DESKTOP_CONTENT_WIDTH, useIsDesktop } from '../theme/layout';
 
 function StatTile({
   icon,
@@ -59,6 +60,7 @@ function DayBar({ day }: { day: DayProgress }) {
 }
 
 export default function WeekScreen() {
+  const isDesktop = useIsDesktop();
   const currentDate = useGoalStore((state) => state.currentDate);
   const goals = useGoalStore((state) => state.goals);
   const getWeekSummary = useGoalStore((state) => state.getWeekSummary);
@@ -86,10 +88,10 @@ export default function WeekScreen() {
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.contentContainer}
+      contentContainerStyle={[styles.contentContainer, isDesktop && styles.contentDesktop]}
       showsVerticalScrollIndicator={false}
     >
-      <View style={styles.heroSection}>
+      <View style={[styles.heroSection, isDesktop && styles.columnMain]}>
         <Text style={styles.sectionTitle}>Wochendurchschnitt</Text>
         <View style={styles.ringWrapper}>
           <ProgressRing progress={summary?.average ?? 0} size={226} strokeWidth={13} />
@@ -100,33 +102,35 @@ export default function WeekScreen() {
         </View>
       </View>
 
-      <View style={styles.chartCard}>
-        <View style={styles.chartHeader}>
-          <View>
-            <Text style={styles.chartTitle}>Tagesleistung</Text>
-            <Text style={styles.chartSubtitle}>Montag bis Sonntag</Text>
+      <View style={isDesktop && styles.columnSide}>
+        <View style={styles.chartCard}>
+          <View style={styles.chartHeader}>
+            <View>
+              <Text style={styles.chartTitle}>Tagesleistung</Text>
+              <Text style={styles.chartSubtitle}>Montag bis Sonntag</Text>
+            </View>
+            <View style={styles.weekBadge}>
+              <MaterialCommunityIcons name="calendar-week" size={16} color={Colors.primary} />
+              <Text style={styles.weekBadgeText}>Woche</Text>
+            </View>
           </View>
-          <View style={styles.weekBadge}>
-            <MaterialCommunityIcons name="calendar-week" size={16} color={Colors.primary} />
-            <Text style={styles.weekBadgeText}>Woche</Text>
+
+          <View style={styles.dayBars}>
+            {(summary?.days ?? []).map((day) => (
+              <DayBar key={day.date} day={day} />
+            ))}
           </View>
         </View>
 
-        <View style={styles.dayBars}>
-          {(summary?.days ?? []).map((day) => (
-            <DayBar key={day.date} day={day} />
-          ))}
+        <View style={styles.statsGrid}>
+          <StatTile icon="trophy-outline" label="Bester Tag" value={bestDay} />
+          <StatTile icon="check-decagram-outline" label="Perfekte Tage" value={`${perfectDays}`} />
+          <StatTile
+            icon="checkbox-marked-circle-outline"
+            label="Erreicht"
+            value={`${summary?.completed ?? 0}/${summary?.total ?? 0}`}
+          />
         </View>
-      </View>
-
-      <View style={styles.statsGrid}>
-        <StatTile icon="trophy-outline" label="Bester Tag" value={bestDay} />
-        <StatTile icon="check-decagram-outline" label="Perfekte Tage" value={`${perfectDays}`} />
-        <StatTile
-          icon="checkbox-marked-circle-outline"
-          label="Erreicht"
-          value={`${summary?.completed ?? 0}/${summary?.total ?? 0}`}
-        />
       </View>
     </ScrollView>
   );
@@ -144,6 +148,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.marginMain,
     paddingTop: 108,
     paddingBottom: 40,
+  },
+  contentDesktop: {
+    maxWidth: DESKTOP_CONTENT_WIDTH,
+    paddingHorizontal: 32,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 48,
+  },
+  columnMain: {
+    flex: 1,
+    minWidth: 0,
+  },
+  columnSide: {
+    flex: 1.2,
+    minWidth: 0,
   },
   heroSection: {
     alignItems: 'center',

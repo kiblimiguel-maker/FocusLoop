@@ -4,6 +4,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import ProgressRing from '../components/ProgressRing';
 import { DayProgress, YearSummary, useGoalStore } from '../store/useGoalStore';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
+import { DESKTOP_CONTENT_WIDTH, useIsDesktop } from '../theme/layout';
 import { parseDateKey } from '../utils/dates';
 
 function getDotStyle(level: number) {
@@ -61,6 +62,7 @@ function StatCard({
 }
 
 export default function YearScreen() {
+  const isDesktop = useIsDesktop();
   const currentDate = useGoalStore((state) => state.currentDate);
   const goals = useGoalStore((state) => state.goals);
   const getYearSummary = useGoalStore((state) => state.getYearSummary);
@@ -105,28 +107,29 @@ export default function YearScreen() {
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.contentContainer}
+      contentContainerStyle={[styles.contentContainer, isDesktop && styles.contentDesktop]}
       showsVerticalScrollIndicator={false}
     >
-      <View style={styles.heroSection}>
-        <View>
-          <Text style={styles.heroTitle}>Jahr {year}</Text>
-          <Text style={styles.heroSubtitle}>Deine Disziplin als Jahresbild.</Text>
-        </View>
-        <View style={styles.heroRing}>
-          <ProgressRing progress={summary?.average ?? 0} size={132} strokeWidth={10} />
-          <View style={styles.heroRingCenter}>
-            <Text style={styles.heroRingValue}>{summary?.average ?? 0}%</Text>
+      <View style={[styles.section, isDesktop && styles.sectionDesktop]}>
+        <View style={[styles.heroSection, isDesktop && styles.columnMain]}>
+          <View style={styles.heroText}>
+            <Text style={styles.heroTitle}>Jahr {year}</Text>
+            <Text style={styles.heroSubtitle}>Deine Disziplin als Jahresbild.</Text>
+          </View>
+          <View style={styles.heroRing}>
+            <ProgressRing progress={summary?.average ?? 0} size={132} strokeWidth={10} />
+            <View style={styles.heroRingCenter}>
+              <Text style={styles.heroRingValue}>{summary?.average ?? 0}%</Text>
+            </View>
           </View>
         </View>
-      </View>
 
-      <View style={styles.statsGrid}>
-        <StatCard icon="checkbox-marked-circle-outline" label="Erfüllte Ziele" value={`${summary?.totalCompleted ?? 0}`} />
-        <StatCard icon="fire" label="Aktuelle Streak" value={`${summary?.currentStreak ?? 0}`} />
-        <StatCard icon="trophy-outline" label="Beste Streak" value={`${summary?.bestStreak ?? 0}`} />
+        <View style={[styles.statsGrid, isDesktop && styles.columnMain]}>
+          <StatCard icon="checkbox-marked-circle-outline" label="Erfüllte Ziele" value={`${summary?.totalCompleted ?? 0}`} />
+          <StatCard icon="fire" label="Aktuelle Streak" value={`${summary?.currentStreak ?? 0}`} />
+          <StatCard icon="trophy-outline" label="Beste Streak" value={`${summary?.bestStreak ?? 0}`} />
+        </View>
       </View>
-
       <View style={styles.heatmapCard}>
         <View style={styles.cardHeader}>
           <View>
@@ -136,8 +139,11 @@ export default function YearScreen() {
           <Text style={styles.cardValue}>{summary?.perfectDays ?? 0} perfekte Tage</Text>
         </View>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <View style={styles.heatmap}>
+        <ScrollView horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={isDesktop && styles.heatmapDesktop}
+        >
+          <View style={[styles.heatmap, isDesktop && styles.heatmapGrow]}>
             {weeks.map((week, weekIndex) => (
               <View key={`week-${weekIndex}`} style={styles.weekColumn}>
                 {Array.from({ length: 7 }, (_, dayIndex) => {
@@ -145,7 +151,7 @@ export default function YearScreen() {
                   return (
                     <View
                       key={day?.date ?? `empty-${weekIndex}-${dayIndex}`}
-                      style={[styles.dot, day ? getDotStyle(day.level) : styles.dotEmpty]}
+                      style={[styles.dot, isDesktop && styles.dotDesktop, day ? getDotStyle(day.level) : styles.dotEmpty]}
                     />
                   );
                 })}
@@ -166,44 +172,46 @@ export default function YearScreen() {
         </View>
       </View>
 
-      <View style={styles.monthCard}>
-        <View style={styles.cardHeader}>
-          <View>
-            <Text style={styles.cardTitle}>Monate</Text>
-            <Text style={styles.cardSubtitle}>Durchschnitt pro Monat</Text>
-          </View>
-        </View>
-        <View style={styles.monthBars}>
-          {monthBars.map((month) => (
-            <View key={month.label} style={styles.monthBarColumn}>
-              <View style={styles.monthTrack}>
-                <View
-                  style={[
-                    styles.monthFill,
-                    { height: `${Math.max(month.average, 4)}%` as DimensionValue },
-                  ]}
-                />
-              </View>
-              <Text style={styles.monthLabel}>{month.label}</Text>
+      <View style={[styles.section, isDesktop && styles.sectionDesktop]}>
+        <View style={[styles.monthCard, isDesktop && styles.columnWide]}>
+          <View style={styles.cardHeader}>
+            <View>
+              <Text style={styles.cardTitle}>Monate</Text>
+              <Text style={styles.cardSubtitle}>Durchschnitt pro Monat</Text>
             </View>
-          ))}
-        </View>
-      </View>
-
-      <View style={styles.bestMonthsCard}>
-        <Text style={styles.cardTitle}>Beste Monate</Text>
-        {summary?.bestMonths.length ? (
-          <View style={styles.bestMonthList}>
-            {summary.bestMonths.map((month) => (
-              <View key={month.monthIndex} style={styles.bestMonthPill}>
-                <Text style={styles.bestMonthLabel}>{month.label}</Text>
-                <Text style={styles.bestMonthValue}>{month.average}%</Text>
+          </View>
+          <View style={styles.monthBars}>
+            {monthBars.map((month) => (
+              <View key={month.label} style={styles.monthBarColumn}>
+                <View style={styles.monthTrack}>
+                  <View
+                    style={[
+                      styles.monthFill,
+                      { height: `${Math.max(month.average, 4)}%` as DimensionValue },
+                    ]}
+                  />
+                </View>
+                <Text style={styles.monthLabel}>{month.label}</Text>
               </View>
             ))}
           </View>
-        ) : (
-          <Text style={styles.emptyText}>Noch keine Jahresdaten vorhanden.</Text>
-        )}
+        </View>
+
+        <View style={[styles.bestMonthsCard, isDesktop && styles.columnMain]}>
+          <Text style={styles.cardTitle}>Beste Monate</Text>
+          {summary?.bestMonths.length ? (
+            <View style={styles.bestMonthList}>
+              {summary.bestMonths.map((month) => (
+                <View key={month.monthIndex} style={styles.bestMonthPill}>
+                  <Text style={styles.bestMonthLabel}>{month.label}</Text>
+                  <Text style={styles.bestMonthValue}>{month.average}%</Text>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <Text style={styles.emptyText}>Noch keine Jahresdaten vorhanden.</Text>
+          )}
+        </View>
       </View>
     </ScrollView>
   );
@@ -223,6 +231,37 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
     gap: Spacing.gutterCard,
   },
+  contentDesktop: {
+    maxWidth: DESKTOP_CONTENT_WIDTH,
+    paddingHorizontal: 32,
+  },
+  section: {
+    gap: Spacing.gutterCard,
+  },
+  sectionDesktop: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: 24,
+  },
+  columnMain: {
+    flex: 1,
+    minWidth: 0,
+  },
+  columnWide: {
+    flex: 1.6,
+    minWidth: 0,
+  },
+  heatmapDesktop: {
+    flexGrow: 1,
+  },
+  heatmapGrow: {
+    flex: 1,
+    justifyContent: 'space-between',
+  },
+  dotDesktop: {
+    width: 13,
+    height: 13,
+  },
   heroSection: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -231,8 +270,12 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     marginBottom: 4,
   },
+  heroText: {
+    flex: 1,
+    minWidth: 0,
+  },
   heroTitle: {
-    fontSize: FontSizes.h1,
+    fontSize: FontSizes.h2,
     fontWeight: '800',
     color: Colors.onBackground,
     letterSpacing: 0,

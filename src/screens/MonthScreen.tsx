@@ -4,6 +4,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import ProgressRing from '../components/ProgressRing';
 import { DayProgress, MonthSummary, useGoalStore } from '../store/useGoalStore';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
+import { DESKTOP_CONTENT_WIDTH, useIsDesktop } from '../theme/layout';
 import { formatMonthYear, getMonthDay, parseDateKey } from '../utils/dates';
 
 const WEEKDAY_HEADERS = ['MO', 'DI', 'MI', 'DO', 'FR', 'SA', 'SO'];
@@ -49,6 +50,7 @@ function StatCard({
 }
 
 export default function MonthScreen() {
+  const isDesktop = useIsDesktop();
   const currentDate = useGoalStore((state) => state.currentDate);
   const goals = useGoalStore((state) => state.goals);
   const getMonthSummary = useGoalStore((state) => state.getMonthSummary);
@@ -89,73 +91,76 @@ export default function MonthScreen() {
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.contentContainer}
+      contentContainerStyle={[styles.contentContainer, isDesktop && styles.contentDesktop]}
       showsVerticalScrollIndicator={false}
     >
-      <View style={styles.headerSection}>
-        <Text style={styles.title}>{monthName}</Text>
-        <Text style={styles.subtitle}>Beständigkeit aufbauen</Text>
-      </View>
-
-      <View style={styles.ringSection}>
-        <View style={styles.ringBackground}>
-          <ProgressRing progress={summary?.average ?? 0} size={230} strokeWidth={14} />
-          <View style={styles.ringCenter}>
-            <Text style={styles.ringPercentage}>{summary?.average ?? 0}%</Text>
-            <Text style={styles.ringLabel}>Monat</Text>
-          </View>
-        </View>
-      </View>
-
-      <View style={styles.gridCard}>
-        <View style={styles.gridHeader}>
-          <View>
-            <Text style={styles.gridHeaderLabel}>Performance-Grid</Text>
-            <Text style={styles.gridHeaderSubline}>Jeder Tag zählt separat</Text>
-          </View>
-          <Text style={styles.gridHeaderCount}>{summary?.completed ?? 0}/{summary?.total ?? 0}</Text>
+      <View style={[styles.column, isDesktop && styles.columnMain]}>
+        <View style={styles.headerSection}>
+          <Text style={styles.title}>{monthName}</Text>
+          <Text style={styles.subtitle}>Beständigkeit aufbauen</Text>
         </View>
 
-        <View style={styles.weekdayRow}>
-          {WEEKDAY_HEADERS.map((label) => (
-            <View key={label} style={styles.dayCellWrapper}>
-              <Text style={styles.weekdayLabel}>{label}</Text>
+        <View style={styles.ringSection}>
+          <View style={styles.ringBackground}>
+            <ProgressRing progress={summary?.average ?? 0} size={230} strokeWidth={14} />
+            <View style={styles.ringCenter}>
+              <Text style={styles.ringPercentage}>{summary?.average ?? 0}%</Text>
+              <Text style={styles.ringLabel}>Monat</Text>
             </View>
-          ))}
-        </View>
-
-        <View style={styles.daysGrid}>
-          {calendarCells.map((item, index) => (
-            <View key={item?.date ?? `empty-${index}`} style={styles.dayCellWrapper}>
-              {item ? (
-                <View style={[styles.dayCell, getLevelStyle(item.level)]}>
-                  <Text style={[styles.dayText, getLevelTextStyle(item.level)]}>
-                    {getMonthDay(item.date)}
-                  </Text>
-                </View>
-              ) : (
-                <View style={styles.dayCell} />
-              )}
-            </View>
-          ))}
-        </View>
-
-        <View style={styles.legend}>
-          <Text style={styles.legendText}>Weniger</Text>
-          <View style={styles.legendDots}>
-            <View style={[styles.legendDot, styles.levelNone]} />
-            <View style={[styles.legendDot, styles.levelLow]} />
-            <View style={[styles.legendDot, styles.levelMedium]} />
-            <View style={[styles.legendDot, styles.levelPerfect]} />
           </View>
-          <Text style={styles.legendText}>Mehr</Text>
         </View>
       </View>
+      <View style={[styles.column, isDesktop && styles.columnSide]}>
+        <View style={styles.gridCard}>
+          <View style={styles.gridHeader}>
+            <View>
+              <Text style={styles.gridHeaderLabel}>Performance-Grid</Text>
+              <Text style={styles.gridHeaderSubline}>Jeder Tag zählt separat</Text>
+            </View>
+            <Text style={styles.gridHeaderCount}>{summary?.completed ?? 0}/{summary?.total ?? 0}</Text>
+          </View>
 
-      <View style={styles.statsRow}>
-        <StatCard icon="chart-donut" label="Durchschnitt" value={`${summary?.average ?? 0}%`} />
-        <StatCard icon="fire" label="Beste Streak" value={`${summary?.bestStreak ?? 0}`} />
-        <StatCard icon="star-outline" label="Bester Tag" value={bestDayText} />
+          <View style={styles.weekdayRow}>
+            {WEEKDAY_HEADERS.map((label) => (
+              <View key={label} style={styles.dayCellWrapper}>
+                <Text style={styles.weekdayLabel}>{label}</Text>
+              </View>
+            ))}
+          </View>
+
+          <View style={styles.daysGrid}>
+            {calendarCells.map((item, index) => (
+              <View key={item?.date ?? `empty-${index}`} style={styles.dayCellWrapper}>
+                {item ? (
+                  <View style={[styles.dayCell, getLevelStyle(item.level)]}>
+                    <Text style={[styles.dayText, getLevelTextStyle(item.level)]}>
+                      {getMonthDay(item.date)}
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.dayCell} />
+                )}
+              </View>
+            ))}
+          </View>
+
+          <View style={styles.legend}>
+            <Text style={styles.legendText}>Weniger</Text>
+            <View style={styles.legendDots}>
+              <View style={[styles.legendDot, styles.levelNone]} />
+              <View style={[styles.legendDot, styles.levelLow]} />
+              <View style={[styles.legendDot, styles.levelMedium]} />
+              <View style={[styles.legendDot, styles.levelPerfect]} />
+            </View>
+            <Text style={styles.legendText}>Mehr</Text>
+          </View>
+        </View>
+
+        <View style={styles.statsRow}>
+          <StatCard icon="chart-donut" label="Durchschnitt" value={`${summary?.average ?? 0}%`} />
+          <StatCard icon="fire" label="Beste Streak" value={`${summary?.bestStreak ?? 0}`} />
+          <StatCard icon="star-outline" label="Bester Tag" value={bestDayText} />
+        </View>
       </View>
     </ScrollView>
   );
@@ -174,6 +179,24 @@ const styles = StyleSheet.create({
     paddingTop: 108,
     paddingBottom: 40,
     gap: Spacing.gutterCard,
+  },
+  contentDesktop: {
+    maxWidth: DESKTOP_CONTENT_WIDTH,
+    paddingHorizontal: 32,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 48,
+  },
+  column: {
+    gap: Spacing.gutterCard,
+  },
+  columnMain: {
+    flex: 1,
+    minWidth: 0,
+  },
+  columnSide: {
+    flex: 1.2,
+    minWidth: 0,
   },
   headerSection: {
     alignItems: 'center',
