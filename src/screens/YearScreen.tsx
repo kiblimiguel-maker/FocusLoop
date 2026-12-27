@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import ProgressRing from '../components/ProgressRing';
@@ -94,6 +94,18 @@ export default function YearScreen() {
     : 'Tippe auf einen Punkt für den Tag';
   const weeks = useMemo(() => chunkWeeks(summary?.days ?? []), [summary?.days]);
 
+  // Auf dem Handy passt nicht das ganze Jahr ins Bild: mit der aktuellen Woche am rechten Rand beginnen
+  const heatmapRef = useRef<ScrollView>(null);
+  const [heatmapWidth, setHeatmapWidth] = useState(0);
+  const currentWeek = weeks.reduce(
+    (last, week, index) => (week.some((day) => day && !day.isFuture) ? index : last),
+    0
+  );
+  useEffect(() => {
+    if (isDesktop || !heatmapWidth) return;
+    heatmapRef.current?.scrollTo({ x: Math.max(0, (currentWeek + 1) * WEEK_WIDTH - heatmapWidth), animated: false });
+  }, [currentWeek, heatmapWidth, isDesktop, visible]);
+
   const monthBars = useMemo(() => {
     const formatter = new Intl.DateTimeFormat('de-DE', { month: 'short' });
     return Array.from({ length: 12 }, (_, monthIndex) => {
@@ -143,10 +155,13 @@ export default function YearScreen() {
             <Text style={styles.cardTitle}>Jahresübersicht</Text>
             <Text style={styles.cardSubtitle} accessibilityLiveRegion="polite">{pickedText}</Text>
           </View>
-          <Text style={styles.cardValue}>{summary?.perfectDays ?? 0} perfekte Tage</Text>
+          <Text style={styles.cardValue}>{summary?.perfectDays ?? 0} {summary?.perfectDays === 1 ? 'perfekter Tag' : 'perfekte Tage'}</Text>
         </View>
 
-        <ScrollView horizontal
+        <ScrollView
+          ref={heatmapRef}
+          horizontal
+          onLayout={(event) => setHeatmapWidth(event.nativeEvent.layout.width)}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={isDesktop && styles.heatmapDesktop}
         >
@@ -230,6 +245,9 @@ export default function YearScreen() {
     </ScrollView>
   );
 }
+
+/** Breite eines Punkts samt Abstand, siehe styles.dot und styles.heatmap */
+const WEEK_WIDTH = 15;
 
 const styles = StyleSheet.create({
   container: {

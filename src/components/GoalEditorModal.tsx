@@ -13,6 +13,7 @@ import {
 import Animated, { SlideInDown, ZoomIn } from 'react-native-reanimated';
 import { PressableScale } from './motion';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
 import { useIsDesktop } from '../theme/layout';
 import { GoalInput, GoalWithEntry } from '../store/useGoalStore';
@@ -32,6 +33,7 @@ interface GoalEditorModalProps {
 
 export default function GoalEditorModal({ visible, goal, onClose, onSave, onDelete }: GoalEditorModalProps) {
   const isDesktop = useIsDesktop();
+  const insets = useSafeAreaInsets();
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
   const [icon, setIcon] = useState(ICON_OPTIONS[0]);
@@ -82,7 +84,11 @@ export default function GoalEditorModal({ visible, goal, onClose, onSave, onDele
         <Pressable style={styles.backdrop} onPress={onClose} />
         <Animated.View
           entering={isDesktop ? ZoomIn.duration(200) : SlideInDown.duration(280)}
-          style={[styles.sheet, isDesktop && styles.sheetDesktop]}
+          style={[
+            styles.sheet,
+            { paddingBottom: Math.max(22, insets.bottom + 8) },
+            isDesktop && styles.sheetDesktop,
+          ]}
         >
           {isDesktop ? null : <View style={styles.sheetHandle} />}
           <View style={styles.header}>
@@ -220,7 +226,6 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 28,
     paddingHorizontal: Spacing.marginMain,
     paddingTop: 10,
-    paddingBottom: Platform.OS === 'ios' ? 34 : 22,
     ...Shadows.large,
   },
   overlayDesktop: {
@@ -289,7 +294,6 @@ const styles = StyleSheet.create({
     fontSize: FontSizes.bodyMd,
     color: Colors.onSurface,
     letterSpacing: 0,
-    ...(Platform.OS === 'web' ? ({ outlineColor: Colors.brandGreen } as any) : null),
   },
   chipRow: {
     flexDirection: 'row',

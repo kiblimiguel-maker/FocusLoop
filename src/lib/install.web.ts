@@ -23,8 +23,9 @@ function detect(): InstallState {
       kind: 'steps',
       steps: [
         ...(isSafari ? [] : ['Öffne diese Seite in Safari.']),
-        'Tippe auf „Teilen“.',
-        'Wähle „Zum Home-Bildschirm“.',
+        'Tippe links in der Adressleiste auf das Menü und dann auf „Teilen“.',
+        'Tippe auf „Mehr anzeigen“ und wähle „Zum Home-Bildschirm“.',
+        'Tippe auf „Hinzufügen“.',
       ],
     };
   }
