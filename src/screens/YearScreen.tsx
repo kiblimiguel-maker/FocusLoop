@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { DimensionValue, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import ProgressRing from '../components/ProgressRing';
+import { CountUp, GrowBar, PopIn, useVisible } from '../components/motion';
 import { DayProgress, YearSummary, useGoalStore } from '../store/useGoalStore';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
 import { DESKTOP_CONTENT_WIDTH, useIsDesktop } from '../theme/layout';
-import { parseDateKey } from '../utils/dates';
+import { formatLongDate, parseDateKey } from '../utils/dates';
 
 function getDotStyle(level: number) {
   switch (level) {
@@ -67,6 +68,8 @@ export default function YearScreen() {
   const goals = useGoalStore((state) => state.goals);
   const getYearSummary = useGoalStore((state) => state.getYearSummary);
   const year = parseDateKey(currentDate).getFullYear();
+  const visible = useVisible();
+  const [picked, setPicked] = useState<DayProgress | null>(null);
   const [summary, setSummary] = useState<YearSummary | null>(null);
 
   useEffect(() => {
@@ -85,6 +88,10 @@ export default function YearScreen() {
     };
   }, [getYearSummary, goals, year]);
 
+  const average = visible ? summary?.average ?? 0 : 0;
+  const pickedText = picked
+    ? `${formatLongDate(picked.date)}: ${picked.total ? `${picked.completed} von ${picked.total} Zielen` : 'keine Ziele'}`
+    : 'Tippe auf einen Punkt für den Tag';
   const weeks = useMemo(() => chunkWeeks(summary?.days ?? []), [summary?.days]);
 
   const monthBars = useMemo(() => {
@@ -117,9 +124,9 @@ export default function YearScreen() {
             <Text style={styles.heroSubtitle}>Deine Disziplin als Jahresbild.</Text>
           </View>
           <View style={styles.heroRing}>
-            <ProgressRing progress={summary?.average ?? 0} size={132} strokeWidth={10} />
+            <ProgressRing progress={average} size={132} strokeWidth={10} />
             <View style={styles.heroRingCenter}>
-              <Text style={styles.heroRingValue}>{summary?.average ?? 0}%</Text>
+              <CountUp value={average} suffix="%" style={styles.heroRingValue} />
             </View>
           </View>
         </View>
@@ -134,7 +141,7 @@ export default function YearScreen() {
         <View style={styles.cardHeader}>
           <View>
             <Text style={styles.cardTitle}>Jahresübersicht</Text>
-            <Text style={styles.cardSubtitle}>Ein Punkt pro Tag</Text>
+            <Text style={styles.cardSubtitle} accessibilityLiveRegion="polite">{pickedText}</Text>
           </View>
           <Text style={styles.cardValue}>{summary?.perfectDays ?? 0} perfekte Tage</Text>
         </View>
@@ -145,17 +152,24 @@ export default function YearScreen() {
         >
           <View style={[styles.heatmap, isDesktop && styles.heatmapGrow]}>
             {weeks.map((week, weekIndex) => (
-              <View key={`week-${weekIndex}`} style={styles.weekColumn}>
+              <PopIn key={`week-${weekIndex}`} shown={visible} delay={weekIndex * 11} style={styles.weekColumn}>
                 {Array.from({ length: 7 }, (_, dayIndex) => {
                   const day = week[dayIndex] ?? null;
                   return (
-                    <View
+                    <Pressable
                       key={day?.date ?? `empty-${weekIndex}-${dayIndex}`}
-                      style={[styles.dot, isDesktop && styles.dotDesktop, day ? getDotStyle(day.level) : styles.dotEmpty]}
+                      disabled={!day || day.isFuture}
+                      onPress={() => setPicked(day)}
+                      style={[
+                        styles.dot,
+                        isDesktop && styles.dotDesktop,
+                        day ? getDotStyle(day.level) : styles.dotEmpty,
+                        day && picked?.date === day.date ? styles.dotPicked : null,
+                      ]}
                     />
                   );
                 })}
-              </View>
+              </PopIn>
             ))}
           </View>
         </ScrollView>
@@ -181,14 +195,14 @@ export default function YearScreen() {
             </View>
           </View>
           <View style={styles.monthBars}>
-            {monthBars.map((month) => (
+            {monthBars.map((month, index) => (
               <View key={month.label} style={styles.monthBarColumn}>
                 <View style={styles.monthTrack}>
-                  <View
-                    style={[
-                      styles.monthFill,
-                      { height: `${Math.max(month.average, 4)}%` as DimensionValue },
-                    ]}
+                  <GrowBar
+                    vertical
+                    percent={visible ? Math.max(month.average, 4) : 0}
+                    delay={index * 40}
+                    style={styles.monthFill}
                   />
                 </View>
                 <Text style={styles.monthLabel}>{month.label}</Text>
@@ -403,6 +417,11 @@ const styles = StyleSheet.create({
     width: 11,
     height: 11,
     borderRadius: 4,
+  },
+  dotPicked: {
+    transform: [{ scale: 1.45 }],
+    borderWidth: 2,
+    borderColor: Colors.brandDeep,
   },
   dotEmpty: {
     backgroundColor: 'transparent',

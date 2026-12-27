@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { DimensionValue, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import ProgressRing from '../components/ProgressRing';
+import { CountUp, GrowBar, PressableScale, useVisible } from '../components/motion';
 import { DayProgress, WeekSummary, useGoalStore } from '../store/useGoalStore';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
 import { DESKTOP_CONTENT_WIDTH, useIsDesktop } from '../theme/layout';
@@ -26,8 +28,12 @@ function StatTile({
   );
 }
 
-function DayBar({ day }: { day: DayProgress }) {
-  const fillWidth = `${day.percentage}%` as DimensionValue;
+function DayBar({ day, visible, delay, onPress }: {
+  day: DayProgress;
+  visible: boolean;
+  delay: number;
+  onPress: () => void;
+}) {
   const barColor = day.isPerfect
     ? Colors.primary
     : day.percentage >= 67
@@ -37,25 +43,28 @@ function DayBar({ day }: { day: DayProgress }) {
         : Colors.outlineVariant;
 
   return (
-    <View style={styles.dayBarRow}>
+    <PressableScale
+      style={styles.dayBarRow}
+      scaleTo={0.97}
+      onPress={onPress}
+      disabled={day.isFuture}
+      accessibilityRole="button"
+      accessibilityLabel={`${day.label} öffnen, ${day.completed} von ${day.total} Zielen erledigt`}
+    >
       <View style={styles.dayLabelWrap}>
         <Text style={[styles.dayLabel, day.isPerfect && styles.dayLabelStrong]}>{day.label}</Text>
       </View>
       <View style={styles.barTrack}>
-        <View
-          style={[
-            styles.barFill,
-            {
-              width: fillWidth,
-              backgroundColor: day.isFuture ? Colors.surfaceContainerHigh : barColor,
-            },
-          ]}
+        <GrowBar
+          percent={visible ? day.percentage : 0}
+          delay={delay}
+          style={[styles.barFill, { backgroundColor: day.isFuture ? Colors.surfaceContainerHigh : barColor }]}
         />
       </View>
       <Text style={[styles.dayPercent, day.isPerfect && styles.dayPercentStrong]}>
         {day.isFuture ? '-' : `${day.percentage}%`}
       </Text>
-    </View>
+    </PressableScale>
   );
 }
 
@@ -64,6 +73,13 @@ export default function WeekScreen() {
   const currentDate = useGoalStore((state) => state.currentDate);
   const goals = useGoalStore((state) => state.goals);
   const getWeekSummary = useGoalStore((state) => state.getWeekSummary);
+  const visible = useVisible();
+  const navigation = useNavigation<any>();
+  const setCurrentDate = useGoalStore((state) => state.setCurrentDate);
+  const openDay = (date: string) => {
+    setCurrentDate(date);
+    navigation.navigate('Overview');
+  };
   const [summary, setSummary] = useState<WeekSummary | null>(null);
 
   useEffect(() => {
@@ -82,6 +98,7 @@ export default function WeekScreen() {
     };
   }, [currentDate, getWeekSummary, goals]);
 
+  const average = visible ? summary?.average ?? 0 : 0;
   const bestDay = summary?.bestDay?.label ?? '-';
   const perfectDays = summary?.days.filter((day) => day.isPerfect).length ?? 0;
 
@@ -94,9 +111,9 @@ export default function WeekScreen() {
       <View style={[styles.heroSection, isDesktop && styles.columnMain]}>
         <Text style={styles.sectionTitle}>Wochendurchschnitt</Text>
         <View style={styles.ringWrapper}>
-          <ProgressRing progress={summary?.average ?? 0} size={226} strokeWidth={13} />
+          <ProgressRing progress={average} size={226} strokeWidth={13} />
           <View style={styles.ringCenter}>
-            <Text style={styles.ringPercentage}>{summary?.average ?? 0}%</Text>
+            <CountUp value={average} suffix="%" style={styles.ringPercentage} />
             <Text style={styles.ringLabel}>Diese Woche</Text>
           </View>
         </View>
@@ -107,7 +124,7 @@ export default function WeekScreen() {
           <View style={styles.chartHeader}>
             <View>
               <Text style={styles.chartTitle}>Tagesleistung</Text>
-              <Text style={styles.chartSubtitle}>Montag bis Sonntag</Text>
+              <Text style={styles.chartSubtitle}>Tippe auf einen Tag</Text>
             </View>
             <View style={styles.weekBadge}>
               <MaterialCommunityIcons name="calendar-week" size={16} color={Colors.primary} />
@@ -116,8 +133,8 @@ export default function WeekScreen() {
           </View>
 
           <View style={styles.dayBars}>
-            {(summary?.days ?? []).map((day) => (
-              <DayBar key={day.date} day={day} />
+            {(summary?.days ?? []).map((day, index) => (
+              <DayBar key={day.date} day={day} visible={visible} delay={index * 55} onPress={() => openDay(day.date)} />
             ))}
           </View>
         </View>

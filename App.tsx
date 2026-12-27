@@ -1,20 +1,22 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import NetInfo from '@react-native-community/netinfo';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ActivityIndicator,
   Platform,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { StatusBar } from 'expo-status-bar';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import BrandMark from './src/components/BrandMark';
 import ErrorBoundary from './src/components/ErrorBoundary';
+import LoopLoader from './src/components/LoopLoader';
+import { PressableScale, SlidingHighlight, useLayouts } from './src/components/motion';
+import { finishBoot } from './src/lib/boot';
 import { useAuthStore } from './src/store/useAuthStore';
 import { useGoalStore } from './src/store/useGoalStore';
 import { Colors, FontSizes, Radii, Shadows } from './src/theme/colors';
@@ -53,6 +55,8 @@ const TAB_CONFIG: {
 function CustomTabBar({ state, navigation }: any) {
   const insets = useSafeAreaInsets();
   const isDesktop = useIsDesktop();
+  const [layouts, measure] = useLayouts();
+  const placement = isDesktop ? 'side' : 'bottom';
 
   return (
     <View
@@ -63,6 +67,11 @@ function CustomTabBar({ state, navigation }: any) {
       }
     >
       <View style={isDesktop ? tabStyles.sideBar : tabStyles.bar}>
+        <SlidingHighlight
+          key={placement}
+          target={layouts[`${placement}-${state.index}`]}
+          style={tabStyles.tabActive}
+        />
         {state.routes.map((route: any, index: number) => {
           const isFocused = state.index === index;
           const config = TAB_CONFIG[index];
@@ -79,13 +88,14 @@ function CustomTabBar({ state, navigation }: any) {
           };
 
           return (
-            <TouchableOpacity
-              key={route.key}
+            <PressableScale
+              key={`${placement}-${route.key}`}
+              onLayout={measure(`${placement}-${index}`)}
               onPress={onPress}
-              style={[isDesktop ? tabStyles.sideTab : tabStyles.tab, isFocused && tabStyles.tabActive]}
+              style={isDesktop ? tabStyles.sideTab : tabStyles.tab}
               accessibilityRole="tab"
               accessibilityState={{ selected: isFocused }}
-              activeOpacity={0.72}
+              scaleTo={0.92}
             >
               <MaterialCommunityIcons
                 name={(isFocused ? config.iconActive : config.icon) as any}
@@ -101,7 +111,7 @@ function CustomTabBar({ state, navigation }: any) {
               >
                 {config.label}
               </Text>
-            </TouchableOpacity>
+            </PressableScale>
           );
         })}
       </View>
@@ -142,10 +152,9 @@ function LoadingScreen() {
   return (
     <View style={loadingStyles.container}>
       <View style={loadingStyles.logo}>
-        <BrandMark size={96} />
+        <LoopLoader size={112} />
       </View>
       <Text style={loadingStyles.title}>FocusLoop</Text>
-      <ActivityIndicator size="small" color={Colors.primary} style={loadingStyles.loader} />
     </View>
   );
 }
@@ -192,22 +201,41 @@ function AppShell() {
     return unsubscribe;
   }, [goalInitialized, syncNow, user]);
 
-  if (!authInitialized || ((userId || localMode) && !goalInitialized)) {
+  const signedIn = Boolean(userId) || localMode;
+  const loading = !authInitialized || (signedIn && !goalInitialized);
+  const [sawLogin, setSawLogin] = useState(false);
+
+  useEffect(() => {
+    if (!loading) finishBoot();
+  }, [loading]);
+
+  // Nach dem Login schließt sich das Logo einmal, bevor die App erscheint
+  useEffect(() => {
+    if (!authInitialized) return undefined;
+    if (!signedIn) {
+      setSawLogin(true);
+      return undefined;
+    }
+    const timer = setTimeout(() => setSawLogin(false), 1100);
+    return () => clearTimeout(timer);
+  }, [authInitialized, signedIn]);
+
+  if (loading || (signedIn && sawLogin)) {
     return <LoadingScreen />;
   }
 
-  if (!user && !localMode) {
+  if (!signedIn) {
     return <AuthScreen />;
   }
 
   return (
     <NavigationContainer documentTitle={{ formatter: () => 'FocusLoop' }}>
-      <View style={styles.app}>
+      <Animated.View entering={FadeIn.duration(280)} style={styles.app}>
         <StatusBar style="dark" />
         <TopHeader />
         <Tab.Navigator
           tabBar={(props) => <CustomTabBar {...props} />}
-          screenOptions={{ headerShown: false, tabBarPosition: isDesktop ? 'left' : 'bottom' }}
+          screenOptions={{ headerShown: false, animation: 'shift', tabBarPosition: isDesktop ? 'left' : 'bottom' }}
         >
           <Tab.Screen name="Overview" component={OverviewScreen} />
           <Tab.Screen name="Week" component={WeekScreen} />
@@ -215,7 +243,7 @@ function AppShell() {
           <Tab.Screen name="Year" component={YearScreen} />
           <Tab.Screen name="Account" component={AccountScreen} />
         </Tab.Navigator>
-      </View>
+      </Animated.View>
     </NavigationContainer>
   );
 }
@@ -290,6 +318,7 @@ const tabStyles = StyleSheet.create({
     gap: 3,
   },
   tabActive: {
+    borderRadius: Radii.md,
     backgroundColor: 'rgba(255, 250, 243, 0.72)',
   },
   tabLabel: {
@@ -366,8 +395,5 @@ const loadingStyles = StyleSheet.create({
     fontWeight: '800',
     color: Colors.onSurface,
     letterSpacing: 0,
-  },
-  loader: {
-    marginTop: 24,
   },
 });
