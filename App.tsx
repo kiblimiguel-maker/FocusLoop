@@ -222,12 +222,9 @@ const styles = StyleSheet.create({
 
 const tabStyles = StyleSheet.create({
   container: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
     alignItems: 'center',
     paddingHorizontal: 10,
+    backgroundColor: Colors.warmBackground,
   },
   bar: {
     flexDirection: 'row',

@@ -125,7 +125,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: Spacing.marginMain,
     paddingTop: 108,
-    paddingBottom: 128,
+    paddingBottom: 40,
     gap: Spacing.gutterCard,
   },
   heroCard: {

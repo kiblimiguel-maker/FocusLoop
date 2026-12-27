@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import GoalEditorModal from '../components/GoalEditorModal';
 import ProgressRing from '../components/ProgressRing';
 import {
@@ -25,6 +26,7 @@ import { addDays, formatLongDate, parseDateKey, toDateKey } from '../utils/dates
 import { calculateGoalProgress } from '../utils/progress';
 
 export default function OverviewScreen() {
+  const insets = useSafeAreaInsets();
   const {
     goals,
     currentDate,
@@ -169,7 +171,7 @@ export default function OverviewScreen() {
     >
       <ScrollView
         style={styles.container}
-        contentContainerStyle={styles.contentContainer}
+        contentContainerStyle={[styles.contentContainer, { paddingTop: insets.top + 88 }]}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.headerSection}>
@@ -237,7 +239,7 @@ export default function OverviewScreen() {
 
         <View style={styles.ringSection}>
           <View style={styles.ringShell}>
-            <ProgressRing progress={progress} size={252} strokeWidth={16} />
+            <ProgressRing progress={progress} size={182} strokeWidth={13} />
             <View style={styles.ringCenter}>
               <Text style={styles.ringPercentage}>{roundedProgress}%</Text>
               <Text style={styles.ringLabel}>{selectedDayLabel}</Text>
@@ -256,48 +258,6 @@ export default function OverviewScreen() {
             <Text style={styles.metricValue}>{streak}</Text>
             <Text style={styles.metricLabel}>Streak</Text>
           </View>
-        </View>
-
-        {insight ? (
-          <View style={[styles.insightCard, styles[`insight_${insight.tone}`]]}>
-            <View style={styles.insightIcon}>
-              <MaterialCommunityIcons name="lightbulb-on-outline" size={18} color={Colors.primary} />
-            </View>
-            <View style={styles.insightText}>
-              <Text style={styles.insightTitle}>{insight.title}</Text>
-              <Text style={styles.insightBody}>{insight.body}</Text>
-            </View>
-          </View>
-        ) : null}
-
-        <View style={styles.achievementGrid}>
-          {achievements.map((achievement) => (
-            <View
-              key={achievement.id}
-              style={[styles.achievementCard, achievement.unlocked && styles.achievementUnlocked]}
-            >
-              <View style={styles.achievementHeader}>
-                <View style={[styles.achievementIcon, !achievement.unlocked && styles.achievementIconLocked]}>
-                  <MaterialCommunityIcons
-                    name={achievement.icon as any}
-                    size={17}
-                    color={achievement.unlocked ? Colors.onPrimary : Colors.primary}
-                  />
-                </View>
-                <Text style={styles.achievementPercent}>{Math.round(achievement.progress * 100)}%</Text>
-              </View>
-              <Text style={styles.achievementTitle}>{achievement.title}</Text>
-              <Text style={styles.achievementDescription}>{achievement.description}</Text>
-              <View style={styles.achievementTrack}>
-                <View
-                  style={[
-                    styles.achievementFill,
-                    { width: `${Math.round(achievement.progress * 100)}%` },
-                  ]}
-                />
-              </View>
-            </View>
-          ))}
         </View>
 
         <View style={styles.goalsSection}>
@@ -388,6 +348,48 @@ export default function OverviewScreen() {
             ))
           )}
         </View>
+
+        {insight ? (
+          <View style={[styles.insightCard, styles[`insight_${insight.tone}`]]}>
+            <View style={styles.insightIcon}>
+              <MaterialCommunityIcons name="lightbulb-on-outline" size={18} color={Colors.primary} />
+            </View>
+            <View style={styles.insightText}>
+              <Text style={styles.insightTitle}>{insight.title}</Text>
+              <Text style={styles.insightBody}>{insight.body}</Text>
+            </View>
+          </View>
+        ) : null}
+
+        <View style={styles.achievementGrid}>
+          {achievements.map((achievement) => (
+            <View
+              key={achievement.id}
+              style={[styles.achievementCard, achievement.unlocked && styles.achievementUnlocked]}
+            >
+              <View style={styles.achievementHeader}>
+                <View style={[styles.achievementIcon, !achievement.unlocked && styles.achievementIconLocked]}>
+                  <MaterialCommunityIcons
+                    name={achievement.icon as any}
+                    size={17}
+                    color={achievement.unlocked ? Colors.onPrimary : Colors.primary}
+                  />
+                </View>
+                <Text style={styles.achievementPercent}>{Math.round(achievement.progress * 100)}%</Text>
+              </View>
+              <Text style={styles.achievementTitle}>{achievement.title}</Text>
+              <Text style={styles.achievementDescription}>{achievement.description}</Text>
+              <View style={styles.achievementTrack}>
+                <View
+                  style={[
+                    styles.achievementFill,
+                    { width: `${Math.round(achievement.progress * 100)}%` },
+                  ]}
+                />
+              </View>
+            </View>
+          ))}
+        </View>
       </ScrollView>
 
       <GoalEditorModal
@@ -411,26 +413,25 @@ const styles = StyleSheet.create({
     maxWidth: 480,
     alignSelf: 'center',
     paddingHorizontal: Spacing.marginMain,
-    paddingTop: 108,
-    paddingBottom: 128,
+    paddingBottom: 40,
   },
   headerSection: {
     alignItems: 'center',
-    marginBottom: 28,
+    marginBottom: 16,
   },
   greeting: {
-    fontSize: FontSizes.h1,
+    fontSize: FontSizes.h2,
     fontWeight: '800',
     color: Colors.onSurface,
     letterSpacing: 0,
-    lineHeight: 46,
-    marginBottom: Spacing.stackSm,
+    lineHeight: 38,
+    marginBottom: Spacing.unit,
     textAlign: 'center',
   },
   subtitle: {
-    fontSize: FontSizes.bodyLg,
+    fontSize: FontSizes.bodyMd,
     color: Colors.onSurfaceVariant,
-    lineHeight: 27,
+    lineHeight: 22,
     textAlign: 'center',
     letterSpacing: 0,
   },
@@ -439,7 +440,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: Colors.primary,
     letterSpacing: 0,
-    marginTop: Spacing.stackSm,
+    marginTop: Spacing.unit,
     textTransform: 'uppercase',
   },
   dateControl: {
@@ -447,7 +448,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    marginTop: 16,
+    marginTop: 12,
   },
   dateArrow: {
     width: 42,
@@ -492,7 +493,7 @@ const styles = StyleSheet.create({
     width: '100%',
     flexDirection: 'row',
     gap: 6,
-    marginTop: 12,
+    marginTop: 10,
   },
   dateChip: {
     flex: 1,
@@ -528,12 +529,12 @@ const styles = StyleSheet.create({
   ringSection: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 22,
+    marginBottom: 14,
   },
   ringShell: {
-    width: 272,
-    height: 272,
-    borderRadius: 136,
+    width: 196,
+    height: 196,
+    borderRadius: 98,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(255, 250, 243, 0.34)',
@@ -544,7 +545,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   ringPercentage: {
-    fontSize: 48,
+    fontSize: 42,
     fontWeight: '800',
     color: Colors.primary,
     letterSpacing: 0,
@@ -560,7 +561,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'center',
     gap: 12,
-    marginBottom: Spacing.gutterCard,
+    marginBottom: 24,
   },
   metricPill: {
     minWidth: 128,
@@ -635,7 +636,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 10,
-    marginBottom: Spacing.sectionGap,
   },
   achievementCard: {
     flexGrow: 1,
@@ -703,7 +703,8 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
   },
   goalsSection: {
-    gap: Spacing.stackMd,
+    gap: 12,
+    marginBottom: Spacing.stackLg,
   },
   goalsSectionHeader: {
     flexDirection: 'row',
