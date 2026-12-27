@@ -56,6 +56,12 @@ https://goal-tracker-app-fawn.vercel.app
 
 Das Repo enthält `vercel.json` mit SPA-Rewrites und Security Headers. Setze in Vercel dieselben `EXPO_PUBLIC_*` Environment Variables und deploye anschließend neu.
 
+Das Vercel-Projekt `goal-tracker-app` ist mit diesem GitHub-Repo verbunden:
+
+- Jeder Push auf `main` geht automatisch live.
+- Jeder andere Branch bekommt eine eigene Vorschau.
+- Die `EXPO_PUBLIC_*` Variablen sind nur für Production gesetzt. Vorschauen laufen deshalb im lokalen Modus ohne echte Nutzerdaten.
+
 ## Lokale Production-Prüfung
 
 ```bash
