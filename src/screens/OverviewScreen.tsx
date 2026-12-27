@@ -6,14 +6,15 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import GoalCard from '../components/GoalCard';
 import GoalEditorModal from '../components/GoalEditorModal';
 import ProgressRing from '../components/ProgressRing';
+import { Bump, Burst, CountUp, GrowBar, PressableScale, SlidingHighlight, useLayouts } from '../components/motion';
 import {
   useGoalStore,
   type Achievement,
@@ -45,6 +46,8 @@ export default function OverviewScreen() {
     getInsight,
   } = useGoalStore();
 
+  const [celebration, setCelebration] = useState(0);
+  const [chipLayouts, measureChip] = useLayouts();
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState<GoalWithEntry | null>(null);
   const [streak, setStreak] = useState(0);
@@ -170,6 +173,9 @@ export default function OverviewScreen() {
     if (Platform.OS !== 'web' && nextCompleted) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     }
+    if (nextCompleted && goals.every((item) => item.completed || item.id === goal.id)) {
+      setCelebration((run) => run + 1);
+    }
     await toggleGoalCompletion(goal.id, nextCompleted);
   };
 
@@ -212,24 +218,22 @@ export default function OverviewScreen() {
             </Text>
 
             <View style={styles.dateControl}>
-              <TouchableOpacity
+              <PressableScale
                 style={styles.dateArrow}
                 onPress={() => moveDate(-1)}
-                activeOpacity={0.72}
                 accessibilityRole="button"
                 accessibilityLabel="Vorheriger Tag"
               >
                 <MaterialCommunityIcons name="chevron-left" size={23} color={Colors.primary} />
-              </TouchableOpacity>
+              </PressableScale>
               <View style={styles.selectedDatePill}>
                 <Text style={styles.selectedDateLabel}>{selectedDayLabel}</Text>
                 <Text style={styles.selectedDateValue} numberOfLines={1}>{formatLongDate(currentDate)}</Text>
               </View>
-              <TouchableOpacity
+              <PressableScale
                 style={[styles.dateArrow, !canMoveForward && styles.dateArrowDisabled]}
                 onPress={() => moveDate(1)}
                 disabled={!canMoveForward}
-                activeOpacity={0.72}
                 accessibilityRole="button"
                 accessibilityLabel="Nächster Tag"
               >
@@ -238,19 +242,23 @@ export default function OverviewScreen() {
                   size={23}
                   color={canMoveForward ? Colors.primary : Colors.outlineVariant}
                 />
-              </TouchableOpacity>
+              </PressableScale>
             </View>
 
             <View style={styles.dateChipRow}>
+              {dateChips.map((chip) => (
+                <View key={chip.date} style={styles.dateChipSlot} onLayout={measureChip(chip.date)} />
+              ))}
+              <SlidingHighlight target={chipLayouts[currentDate]} style={styles.dateChipActive} />
+              <View style={styles.dateChipOverlay}>
               {dateChips.map((chip) => {
                 const active = chip.date === currentDate;
                 const day = recentDays[chip.date];
                 return (
-                  <TouchableOpacity
+                  <PressableScale
                     key={chip.date}
-                    style={[styles.dateChip, active && styles.dateChipActive]}
+                    style={styles.dateChip}
                     onPress={() => setCurrentDate(chip.date)}
-                    activeOpacity={0.75}
                     accessibilityRole="button"
                     accessibilityLabel={`Tag ${chip.date}${day?.total ? `, ${day.completed} von ${day.total} Zielen erledigt` : ''}`}
                     accessibilityState={{ selected: active }}
@@ -262,41 +270,42 @@ export default function OverviewScreen() {
                       {chip.day}
                     </Text>
                     <View style={[styles.dateChipTrack, active && styles.dateChipTrackActive]}>
-                      <View
-                        style={[
-                          styles.dateChipFill,
-                          active && styles.dateChipFillActive,
-                          { width: `${day?.percentage ?? 0}%` },
-                        ]}
+                      <GrowBar
+                        percent={day?.percentage ?? 0}
+                        style={[styles.dateChipFill, active && styles.dateChipFillActive]}
                       />
                     </View>
-                  </TouchableOpacity>
+                  </PressableScale>
                 );
               })}
+              </View>
             </View>
           </View>
 
           <View style={styles.ringSection}>
             <View style={styles.ringShell}>
+              <Burst run={celebration} radius={93} />
               <ProgressRing progress={progress} size={186} strokeWidth={17} />
               <View style={styles.ringCenter}>
-                <Text style={styles.ringPercentage}>{roundedProgress}%</Text>
-                <Text style={styles.ringLabel}>{ringLabel}</Text>
+                <CountUp value={roundedProgress} suffix="%" style={styles.ringPercentage} />
+                <Bump value={ringLabel}>
+                  <Text style={styles.ringLabel}>{ringLabel}</Text>
+                </Bump>
               </View>
             </View>
           </View>
 
           <View style={styles.metricsRow}>
-            <View style={styles.metricPill}>
+            <Bump value={completedGoals} style={styles.metricPill}>
               <MaterialCommunityIcons name="check-circle-outline" size={18} color={Colors.primary} />
               <Text style={styles.metricValue}>{completedGoals}/{totalGoals}</Text>
               <Text style={styles.metricLabel}>Ziele</Text>
-            </View>
-            <View style={styles.metricPill}>
+            </Bump>
+            <Bump value={streak} style={styles.metricPill}>
               <MaterialCommunityIcons name="fire" size={18} color={Colors.warning} />
               <Text style={styles.metricValue}>{streak}</Text>
               <Text style={styles.metricLabel}>Streak</Text>
-            </View>
+            </Bump>
           </View>
         </View>
         <View style={isDesktop && styles.columnSide}>
@@ -306,15 +315,14 @@ export default function OverviewScreen() {
                 <Text style={styles.sectionTitle}>Tagesziele</Text>
                 <Text style={styles.sectionSubtitle}>Tippen zum Abhaken</Text>
               </View>
-              <TouchableOpacity
+              <PressableScale
                 style={styles.addButton}
                 onPress={openCreate}
-                activeOpacity={0.78}
                 accessibilityRole="button"
                 accessibilityLabel="Neues Ziel erstellen"
               >
                 <MaterialCommunityIcons name="plus" size={22} color={Colors.onPrimary} />
-              </TouchableOpacity>
+              </PressableScale>
             </View>
 
             {goals.length === 0 ? (
@@ -325,54 +333,18 @@ export default function OverviewScreen() {
                 <Text style={styles.emptyText}>
                   {isToday ? 'Noch keine Ziele für heute.' : 'Keine aktiven Ziele an diesem Tag.'}
                 </Text>
-                <TouchableOpacity style={styles.emptyButton} onPress={openCreate} activeOpacity={0.78}>
+                <PressableScale style={styles.emptyButton} onPress={openCreate}>
                   <Text style={styles.emptyButtonText}>Erstes Ziel erstellen</Text>
-                </TouchableOpacity>
+                </PressableScale>
               </View>
             ) : (
               goals.map((goal) => (
-                <View key={goal.id} style={styles.goalCard}>
-                  <TouchableOpacity
-                    style={styles.goalTouchable}
-                    onPress={() => handleToggle(goal)}
-                    activeOpacity={0.74}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${goal.title} ${goal.completed ? 'als offen markieren' : 'abhaken'}`}
-                  >
-                    <View style={[styles.goalIcon, { backgroundColor: `${goal.color}18` }]}>
-                      <MaterialCommunityIcons name={goal.icon as any} size={22} color={goal.color} />
-                    </View>
-
-                    <View style={styles.goalInfo}>
-                      <Text style={[styles.goalTitle, goal.completed && styles.goalTitleCompleted]}>
-                        {goal.title}
-                      </Text>
-                      <View style={styles.goalMetaRow}>
-                        {goal.category ? (
-                          <Text style={styles.goalCategory}>{goal.category}</Text>
-                        ) : null}
-                        <Text style={styles.goalState}>
-                          {goal.completed ? 'Erledigt' : 'Offen'}
-                        </Text>
-                      </View>
-                    </View>
-
-                    <View style={[styles.checkbox, goal.completed && styles.checkboxCompleted]}>
-                      {goal.completed ? (
-                        <MaterialCommunityIcons name="check" size={18} color={Colors.onPrimary} />
-                      ) : null}
-                    </View>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.editButton}
-                    onPress={() => openEdit(goal)}
-                    activeOpacity={0.7}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${goal.title} bearbeiten`}
-                  >
-                    <MaterialCommunityIcons name="pencil-outline" size={19} color={Colors.outline} />
-                  </TouchableOpacity>
-                </View>
+                <GoalCard
+                  key={goal.id}
+                  goal={goal}
+                  onToggle={() => handleToggle(goal)}
+                  onEdit={() => openEdit(goal)}
+                />
               ))
             )}
           </View>
@@ -408,12 +380,7 @@ export default function OverviewScreen() {
                 <Text style={styles.achievementTitle}>{achievement.title}</Text>
                 <Text style={styles.achievementDescription}>{achievement.description}</Text>
                 <View style={styles.achievementTrack}>
-                  <View
-                    style={[
-                      styles.achievementFill,
-                      { width: `${Math.round(achievement.progress * 100)}%` },
-                    ]}
-                  />
+                  <GrowBar percent={Math.round(achievement.progress * 100)} style={styles.achievementFill} />
                 </View>
               </View>
             ))}
@@ -532,19 +499,27 @@ const styles = StyleSheet.create({
     gap: 6,
     marginTop: 10,
   },
-  dateChip: {
+  dateChipSlot: {
     flex: 1,
     minHeight: 54,
     borderRadius: Radii.md,
-    alignItems: 'center',
-    justifyContent: 'center',
     backgroundColor: 'rgba(255, 250, 243, 0.46)',
     borderWidth: 1,
     borderColor: 'rgba(88, 97, 84, 0.08)',
   },
+  dateChipOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    flexDirection: 'row',
+    gap: 6,
+  },
+  dateChip: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   dateChipActive: {
+    borderRadius: Radii.md,
     backgroundColor: Colors.brandDeep,
-    borderColor: Colors.brandDeep,
   },
   dateChipWeekday: {
     fontSize: 9,
@@ -796,85 +771,6 @@ const styles = StyleSheet.create({
           shadowRadius: 18,
           elevation: 4,
         }),
-  },
-  goalCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Colors.surfaceContainerLowest,
-    borderRadius: Radii.lg,
-    padding: 14,
-    paddingRight: 6,
-    borderWidth: 1,
-    borderColor: Colors.outlineSoft,
-    ...Shadows.soft,
-  },
-  goalTouchable: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  goalIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  goalInfo: {
-    flex: 1,
-    minWidth: 0,
-  },
-  goalTitle: {
-    fontSize: FontSizes.bodyMd,
-    fontWeight: '700',
-    color: Colors.onSurface,
-    lineHeight: 23,
-    letterSpacing: 0,
-  },
-  goalTitleCompleted: {
-    textDecorationLine: 'line-through',
-    color: Colors.onSurfaceVariant,
-  },
-  goalMetaRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 4,
-  },
-  goalCategory: {
-    fontSize: FontSizes.labelSm,
-    fontWeight: '700',
-    color: Colors.primary,
-    letterSpacing: 0,
-  },
-  goalState: {
-    fontSize: FontSizes.labelSm,
-    fontWeight: '700',
-    color: Colors.outline,
-    letterSpacing: 0,
-  },
-  checkbox: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    borderWidth: 2,
-    borderColor: Colors.outlineVariant,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkboxCompleted: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  editButton: {
-    width: 40,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   emptyState: {
     alignItems: 'center',

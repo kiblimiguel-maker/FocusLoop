@@ -31,9 +31,68 @@
         flex: 1;
       }
     </style>
+    <style id="boot-style">
+      /* Startanimation: läuft schon, während die App noch lädt. Ausgeblendet von src/lib/boot.web.ts */
+      #boot {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        background: #e6d7c3;
+        color: #001715;
+        font: 800 32px/1.2 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        letter-spacing: -0.8px;
+        transition: opacity 0.35s ease;
+      }
+      #boot svg {
+        width: 112px;
+        height: 112px;
+        overflow: visible;
+        transition: transform 0.35s ease-in;
+      }
+      #boot g, #boot path, #boot circle { transform-origin: 50px 50px; }
+      #boot .draw {
+        stroke-dasharray: 245.05;
+        transform: rotate(-90deg);
+        animation: boot-draw 0.75s cubic-bezier(0.3, 0, 0.2, 1) both, boot-hide 1ms 0.75s forwards;
+      }
+      #boot .loop { animation: boot-close 0.5s 0.75s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
+      #boot .spin { animation: boot-spin 1.3s 1.35s linear infinite; }
+      #boot .dot { animation: boot-pulse 1.2s ease-in-out infinite alternate; }
+      #boot.done { opacity: 0; pointer-events: none; }
+      #boot.done svg { transform: scale(1.35); }
+      @keyframes boot-draw { from { stroke-dashoffset: 245.05; } to { stroke-dashoffset: 0; } }
+      @keyframes boot-hide { to { visibility: hidden; } }
+      @keyframes boot-close {
+        from { visibility: hidden; transform: rotate(-40deg); }
+        1% { visibility: visible; }
+        to { visibility: visible; transform: rotate(0); }
+      }
+      @keyframes boot-spin { to { transform: rotate(360deg); } }
+      @keyframes boot-pulse { from { transform: scale(1); } to { transform: scale(0.72); } }
+      @media (prefers-reduced-motion: reduce) {
+        #boot *, #boot { animation: none !important; transition: none !important; }
+        #boot .draw { display: none; }
+      }
+    </style>
+    <noscript><style>#boot { display: none !important; }</style></noscript>
   </head>
   <body>
     <noscript>Bitte aktiviere JavaScript, um FocusLoop zu nutzen.</noscript>
+    <div id="boot" role="status" aria-label="FocusLoop lädt">
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <g class="spin">
+          <circle class="draw" cx="50" cy="50" r="39" fill="none" stroke="#07784b" stroke-width="18" stroke-linecap="round" />
+          <path class="loop" fill="#07784b" d="M88.98 21.99A48.0 48.0 0 1 1 80.85 13.23A9.0 9.0 0 0 1 69.28 27.02A30.0 30.0 0 1 0 75.48 34.16A14.040000000000001 14.040000000000001 0 0 0 88.98 21.99Z" />
+        </g>
+        <circle class="dot" cx="50" cy="50" r="12" fill="#29b477" />
+      </svg>
+      <span aria-hidden="true">FocusLoop</span>
+    </div>
     <div id="root"></div>
   </body>
 </html>

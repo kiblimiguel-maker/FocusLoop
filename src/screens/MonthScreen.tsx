@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import ProgressRing from '../components/ProgressRing';
+import { CountUp, PopIn, PressableScale, useVisible } from '../components/motion';
 import { DayProgress, MonthSummary, useGoalStore } from '../store/useGoalStore';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
 import { DESKTOP_CONTENT_WIDTH, useIsDesktop } from '../theme/layout';
@@ -54,6 +56,13 @@ export default function MonthScreen() {
   const currentDate = useGoalStore((state) => state.currentDate);
   const goals = useGoalStore((state) => state.goals);
   const getMonthSummary = useGoalStore((state) => state.getMonthSummary);
+  const visible = useVisible();
+  const navigation = useNavigation<any>();
+  const setCurrentDate = useGoalStore((state) => state.setCurrentDate);
+  const openDay = (date: string) => {
+    setCurrentDate(date);
+    navigation.navigate('Overview');
+  };
   const [summary, setSummary] = useState<MonthSummary | null>(null);
 
   const now = parseDateKey(currentDate);
@@ -84,6 +93,7 @@ export default function MonthScreen() {
     return [...emptyCells, ...(summary?.days ?? [])] as Array<DayProgress | null>;
   }, [monthIndex, summary?.days, year]);
 
+  const average = visible ? summary?.average ?? 0 : 0;
   const bestDayText = summary?.bestDay
     ? `${getMonthDay(summary.bestDay.date)}.`
     : '-';
@@ -102,9 +112,9 @@ export default function MonthScreen() {
 
         <View style={styles.ringSection}>
           <View style={styles.ringBackground}>
-            <ProgressRing progress={summary?.average ?? 0} size={230} strokeWidth={14} />
+            <ProgressRing progress={average} size={230} strokeWidth={14} />
             <View style={styles.ringCenter}>
-              <Text style={styles.ringPercentage}>{summary?.average ?? 0}%</Text>
+              <CountUp value={average} suffix="%" style={styles.ringPercentage} />
               <Text style={styles.ringLabel}>Monat</Text>
             </View>
           </View>
@@ -115,7 +125,7 @@ export default function MonthScreen() {
           <View style={styles.gridHeader}>
             <View>
               <Text style={styles.gridHeaderLabel}>Performance-Grid</Text>
-              <Text style={styles.gridHeaderSubline}>Jeder Tag zählt separat</Text>
+              <Text style={styles.gridHeaderSubline}>Tippe auf einen Tag</Text>
             </View>
             <Text style={styles.gridHeaderCount}>{summary?.completed ?? 0}/{summary?.total ?? 0}</Text>
           </View>
@@ -132,11 +142,20 @@ export default function MonthScreen() {
             {calendarCells.map((item, index) => (
               <View key={item?.date ?? `empty-${index}`} style={styles.dayCellWrapper}>
                 {item ? (
-                  <View style={[styles.dayCell, getLevelStyle(item.level)]}>
-                    <Text style={[styles.dayText, getLevelTextStyle(item.level)]}>
-                      {getMonthDay(item.date)}
-                    </Text>
-                  </View>
+                  <PopIn shown={visible} delay={index * 9} style={styles.dayPop}>
+                    <PressableScale
+                      style={[styles.dayCell, getLevelStyle(item.level)]}
+                      scaleTo={0.84}
+                      onPress={() => openDay(item.date)}
+                      disabled={item.isFuture}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${getMonthDay(item.date)}. öffnen, ${item.completed} von ${item.total} Zielen erledigt`}
+                    >
+                      <Text style={[styles.dayText, getLevelTextStyle(item.level)]}>
+                        {getMonthDay(item.date)}
+                      </Text>
+                    </PressableScale>
+                  </PopIn>
                 ) : (
                   <View style={styles.dayCell} />
                 )}
@@ -297,6 +316,10 @@ const styles = StyleSheet.create({
     padding: 3,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  dayPop: {
+    width: '100%',
+    alignItems: 'center',
   },
   dayCell: {
     width: '100%',

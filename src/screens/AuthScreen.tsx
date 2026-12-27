@@ -1,46 +1,207 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
+  TextInputProps,
   View,
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import BrandMark from '../components/BrandMark';
+import Animated, {
+  FadeInDown,
+  interpolateColor,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
+import AuthLoop from '../components/AuthLoop';
+import { GrowBar, PopIn, PressableScale, SlidingHighlight, useLayouts } from '../components/motion';
 import { useAuthStore } from '../store/useAuthStore';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
+import { useIsDesktop } from '../theme/layout';
+import {
+  AuthField,
+  AuthMode,
+  PASSWORD_MIN_LENGTH,
+  firstProblem,
+  formProgress,
+  isValidEmail,
+} from '../utils/authForm';
 
-type AuthMode = 'login' | 'register' | 'reset';
+const MODES: { mode: AuthMode; label: string }[] = [
+  { mode: 'login', label: 'Einloggen' },
+  { mode: 'register', label: 'Registrieren' },
+];
+
+const COPY: Record<AuthMode, { title: string; subtitle: string; action: string; busy: string }> = {
+  login: {
+    title: 'Willkommen zurück',
+    subtitle: 'Mach da weiter, wo du aufgehört hast.',
+    action: 'Einloggen',
+    busy: 'Wird eingeloggt',
+  },
+  register: {
+    title: 'Konto erstellen',
+    subtitle: 'Deine Ziele und Streaks auf allen Geräten.',
+    action: 'Registrieren',
+    busy: 'Konto wird erstellt',
+  },
+  reset: {
+    title: 'Passwort zurücksetzen',
+    subtitle: 'Wir senden dir einen Link an deine E-Mail-Adresse.',
+    action: 'Link senden',
+    busy: 'Link wird gesendet',
+  },
+};
+
+interface FieldProps extends TextInputProps {
+  label: string;
+  icon: string;
+  valid: boolean;
+  hint?: string | null;
+  /** Jede neue Nummer rüttelt am Feld. */
+  shake: number;
+  inputRef?: React.RefObject<TextInput | null>;
+  trailing?: React.ReactNode;
+  footer?: React.ReactNode;
+}
+
+function Field({ label, icon, valid, hint, shake, inputRef, trailing, footer, onFocus, onBlur, ...input }: FieldProps) {
+  const [focused, setFocused] = useState(false);
+  const glow = useSharedValue(0);
+  const nudge = useSharedValue(0);
+
+  useEffect(() => {
+    glow.value = withTiming(focused ? 1 : 0, { duration: 160 });
+  }, [focused, glow]);
+
+  useEffect(() => {
+    if (shake === 0) return;
+    nudge.value = withSequence(...[-8, 7, -5, 3, 0].map((step) => withTiming(step, { duration: 60 })));
+  }, [nudge, shake]);
+
+  const wrapStyle = useAnimatedStyle(() => ({
+    borderColor: interpolateColor(glow.value, [0, 1], ['rgba(88, 97, 84, 0.14)', Colors.brandGreen]),
+    backgroundColor: interpolateColor(glow.value, [0, 1], [Colors.surfaceContainerLow, Colors.surfaceBright]),
+    transform: [{ translateX: nudge.value }],
+  }));
+
+  return (
+    <View style={styles.inputGroup}>
+      <Text style={styles.label}>{label}</Text>
+      <Animated.View style={[styles.inputWrap, wrapStyle, hint ? styles.inputWrapError : null]}>
+        <MaterialCommunityIcons name={icon as any} size={20} color={focused ? Colors.primary : Colors.outline} />
+        <TextInput
+          {...input}
+          ref={inputRef}
+          style={styles.input}
+          placeholderTextColor={Colors.outline}
+          accessibilityLabel={label}
+          autoCapitalize="none"
+          autoCorrect={false}
+          onFocus={(event) => {
+            setFocused(true);
+            onFocus?.(event);
+          }}
+          onBlur={(event) => {
+            setFocused(false);
+            onBlur?.(event);
+          }}
+        />
+        <PopIn shown={valid} style={styles.validMark}>
+          <MaterialCommunityIcons name="check" size={13} color={Colors.onPrimary} />
+        </PopIn>
+        {trailing}
+      </Animated.View>
+      {footer}
+      {hint ? <Text style={styles.hint} accessibilityLiveRegion="polite">{hint}</Text> : null}
+    </View>
+  );
+}
 
 export default function AuthScreen() {
-  const { signIn, signUp, resetPassword, continueLocal, loading, error, notice, authEnabled } = useAuthStore();
+  const { signIn, signUp, resetPassword, continueLocal, clearMessages, loading, error, notice, authEnabled } =
+    useAuthStore();
+  const isDesktop = useIsDesktop();
   const [mode, setMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [active, setActive] = useState<AuthField | null>(null);
+  const [problem, setProblem] = useState<ReturnType<typeof firstProblem>>(null);
+  const [shake, setShake] = useState(0);
+  const [tabs, measureTab] = useLayouts();
 
-  const title = useMemo(() => {
-    if (mode === 'register') return 'Account erstellen';
-    if (mode === 'reset') return 'Passwort zurücksetzen';
-    return 'Willkommen zurück';
-  }, [mode]);
+  const emailRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInput>(null);
+  const confirmRef = useRef<TextInput>(null);
+  const refs = { email: emailRef, password: passwordRef, confirm: confirmRef };
 
-  const canSubmit =
-    email.trim().length > 4 &&
-    (mode === 'reset' || (password.length >= 8 && (mode === 'login' || password === confirmPassword)));
+  const values = { email, password, confirm };
+  const copy = COPY[mode];
+  const typed = active ? values[active].length : 0;
+  const look = active ? { x: Math.min(typed / 14, 2) - 1, y: 0.8 } : null;
+
+  useEffect(() => {
+    if (error) setShake((count) => count + 1);
+  }, [error]);
+
+  const change = (setter: (value: string) => void) => (value: string) => {
+    setter(value);
+    if (problem) setProblem(null);
+    if (error) clearMessages();
+  };
+
+  const switchMode = (next: AuthMode) => {
+    setMode(next);
+    setConfirm('');
+    setProblem(null);
+    if (authEnabled) clearMessages();
+  };
 
   const handleSubmit = async () => {
-    if (!canSubmit || loading) return;
+    if (loading) return;
+    const nextProblem = firstProblem(mode, values);
+    if (nextProblem) {
+      setProblem(nextProblem);
+      setShake((count) => count + 1);
+      refs[nextProblem.field].current?.focus();
+      return;
+    }
+    clearMessages();
     if (mode === 'login') await signIn(email, password);
     if (mode === 'register') await signUp(email, password);
     if (mode === 'reset') await resetPassword(email);
   };
+
+  const fieldProps = (field: AuthField) => ({
+    inputRef: refs[field],
+    hint: problem?.field === field ? problem.hint : null,
+    shake: problem?.field === field ? shake : 0,
+    onFocus: () => setActive(field),
+    onBlur: () => setActive((current) => (current === field ? null : current)),
+  });
+
+  const eye = (
+    <Pressable
+      onPress={() => setShowPassword((value) => !value)}
+      hitSlop={10}
+      accessibilityRole="button"
+      accessibilityLabel={showPassword ? 'Passwort verbergen' : 'Passwort anzeigen'}
+    >
+      <MaterialCommunityIcons
+        name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+        size={21}
+        color={Colors.onSurfaceVariant}
+      />
+    </Pressable>
+  );
 
   return (
     <KeyboardAvoidingView
@@ -48,37 +209,61 @@ export default function AuthScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, isDesktop && styles.contentDesktop]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.hero}>
-          <BrandMark size={84} showWordmark />
-          <Text style={styles.heroText}>
-            Dein täglicher Loop für Disziplin, Motivation und ruhigen Fortschritt.
+        <View style={[styles.hero, isDesktop && styles.heroDesktop]}>
+          <AuthLoop
+            size={isDesktop ? 260 : 116}
+            progress={formProgress(mode, values)}
+            look={look}
+            closed={(active === 'password' || active === 'confirm') && !showPassword}
+            busy={loading}
+            shake={shake}
+          />
+          <Text style={[styles.wordmark, isDesktop && styles.wordmarkDesktop]}>FocusLoop</Text>
+          <Text style={[styles.heroText, isDesktop && styles.heroTextDesktop]}>
+            Kleine Ziele, jeden Tag. Schließ deinen Ring.
           </Text>
         </View>
 
-        <View style={styles.card}>
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.subtitle}>
-            {mode === 'reset'
-              ? 'Wir senden dir einen sicheren Link zur Wiederherstellung.'
-              : 'Synchronisiere Ziele, Streaks und Historie über alle Geräte.'}
-          </Text>
+        <View style={[styles.card, isDesktop && styles.cardDesktop]}>
+          {mode === 'reset' ? null : (
+            <View style={styles.switch} accessibilityRole="tablist">
+              <SlidingHighlight target={tabs[mode]} style={styles.switchThumb} />
+              {MODES.map((item) => (
+                <Pressable
+                  key={item.mode}
+                  onLayout={measureTab(item.mode)}
+                  onPress={() => switchMode(item.mode)}
+                  style={styles.switchItem}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: mode === item.mode }}
+                >
+                  <Text style={[styles.switchText, mode === item.mode && styles.switchTextActive]}>{item.label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+
+          <Animated.View key={mode} entering={FadeInDown.duration(220)}>
+            <Text style={styles.title}>{copy.title}</Text>
+            <Text style={styles.subtitle}>{copy.subtitle}</Text>
+          </Animated.View>
 
           {error ? (
-            <View style={styles.messageError}>
+            <Animated.View entering={FadeInDown.duration(200)} style={styles.messageError} accessibilityRole="alert">
               <MaterialCommunityIcons name="alert-circle-outline" size={18} color={Colors.error} />
               <Text style={styles.messageErrorText}>{error}</Text>
-            </View>
+            </Animated.View>
           ) : null}
 
-          {notice ? (
-            <View style={styles.messageNotice}>
+          {notice && authEnabled ? (
+            <Animated.View entering={FadeInDown.duration(200)} style={styles.messageNotice}>
               <MaterialCommunityIcons name="check-circle-outline" size={18} color={Colors.primary} />
               <Text style={styles.messageNoticeText}>{notice}</Text>
-            </View>
+            </Animated.View>
           ) : null}
 
           {!authEnabled ? (
@@ -91,100 +276,96 @@ export default function AuthScreen() {
             </View>
           ) : null}
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>E-Mail</Text>
-            <View style={styles.inputWrap}>
-              <MaterialCommunityIcons name="email-outline" size={20} color={Colors.outline} />
-              <TextInput
-                style={styles.input}
-                value={email}
-                onChangeText={setEmail}
-                placeholder="du@example.com"
-                placeholderTextColor={Colors.outline}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                autoComplete="email"
-              />
-            </View>
-          </View>
+          <Field
+            {...fieldProps('email')}
+            label="E-Mail"
+            icon="email-outline"
+            value={email}
+            onChangeText={change(setEmail)}
+            valid={isValidEmail(email)}
+            placeholder="du@example.com"
+            keyboardType="email-address"
+            autoComplete="email"
+            returnKeyType={mode === 'reset' ? 'send' : 'next'}
+            submitBehavior="submit"
+            onSubmitEditing={() => (mode === 'reset' ? handleSubmit() : passwordRef.current?.focus())}
+          />
 
           {mode !== 'reset' ? (
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Passwort</Text>
-              <View style={styles.inputWrap}>
-                <MaterialCommunityIcons name="lock-outline" size={20} color={Colors.outline} />
-                <TextInput
-                  style={styles.input}
-                  value={password}
-                  onChangeText={setPassword}
-                  placeholder="Mindestens 8 Zeichen"
-                  placeholderTextColor={Colors.outline}
-                  secureTextEntry={!showPassword}
-                  autoComplete="password"
-                />
-                <TouchableOpacity onPress={() => setShowPassword((value) => !value)}>
-                  <MaterialCommunityIcons
-                    name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                    size={20}
-                    color={Colors.outline}
-                  />
-                </TouchableOpacity>
-              </View>
-            </View>
+            <Field
+              {...fieldProps('password')}
+              label="Passwort"
+              icon="lock-outline"
+              value={password}
+              onChangeText={change(setPassword)}
+              valid={password.length >= PASSWORD_MIN_LENGTH}
+              placeholder="Mindestens 8 Zeichen"
+              secureTextEntry={!showPassword}
+              autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+              returnKeyType={mode === 'register' ? 'next' : 'go'}
+              submitBehavior="submit"
+              onSubmitEditing={() => (mode === 'register' ? confirmRef.current?.focus() : handleSubmit())}
+              trailing={eye}
+              footer={
+                mode === 'register' ? (
+                  <View style={styles.meter}>
+                    <GrowBar
+                      percent={Math.min(password.length / PASSWORD_MIN_LENGTH, 1) * 100}
+                      style={styles.meterFill}
+                    />
+                  </View>
+                ) : null
+              }
+            />
           ) : null}
 
           {mode === 'register' ? (
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Passwort bestätigen</Text>
-              <View style={styles.inputWrap}>
-                <MaterialCommunityIcons name="lock-check-outline" size={20} color={Colors.outline} />
-                <TextInput
-                  style={styles.input}
-                  value={confirmPassword}
-                  onChangeText={setConfirmPassword}
-                  placeholder="Noch einmal eingeben"
-                  placeholderTextColor={Colors.outline}
-                  secureTextEntry={!showPassword}
-                />
-              </View>
-            </View>
+            <Animated.View entering={FadeInDown.duration(240)}>
+              <Field
+                {...fieldProps('confirm')}
+                label="Passwort bestätigen"
+                icon="lock-check-outline"
+                value={confirm}
+                onChangeText={change(setConfirm)}
+                valid={confirm.length >= PASSWORD_MIN_LENGTH && confirm === password}
+                placeholder="Noch einmal eingeben"
+                secureTextEntry={!showPassword}
+                autoComplete="new-password"
+                returnKeyType="go"
+                submitBehavior="submit"
+                onSubmitEditing={handleSubmit}
+              />
+            </Animated.View>
           ) : null}
 
-          <TouchableOpacity
-            style={[styles.primaryButton, (!canSubmit || loading || !authEnabled) && styles.buttonDisabled]}
-            onPress={handleSubmit}
-            disabled={!canSubmit || loading || !authEnabled}
-            activeOpacity={0.82}
-          >
-            {loading ? (
-              <ActivityIndicator color={Colors.onPrimary} />
-            ) : (
-              <>
-                <Text style={styles.primaryButtonText}>
-                  {mode === 'register' ? 'Registrieren' : mode === 'reset' ? 'Link senden' : 'Einloggen'}
-                </Text>
-                <MaterialCommunityIcons name="arrow-right" size={18} color={Colors.onPrimary} />
-              </>
-            )}
-          </TouchableOpacity>
+          {mode === 'login' ? (
+            <Pressable onPress={() => switchMode('reset')} style={styles.forgot} accessibilityRole="button">
+              <Text style={styles.linkText}>Passwort vergessen?</Text>
+            </Pressable>
+          ) : null}
 
-          <View style={styles.links}>
-            <TouchableOpacity onPress={() => setMode(mode === 'login' ? 'register' : 'login')}>
-              <Text style={styles.linkText}>
-                {mode === 'register' ? 'Schon ein Konto? Einloggen' : 'Neuen Account erstellen'}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => setMode(mode === 'reset' ? 'login' : 'reset')}>
-              <Text style={styles.linkText}>
-                {mode === 'reset' ? 'Zurück zum Login' : 'Passwort vergessen'}
-              </Text>
-            </TouchableOpacity>
-          </View>
+          <PressableScale
+            style={[styles.primaryButton, loading && styles.primaryButtonBusy]}
+            onPress={handleSubmit}
+            disabled={loading}
+            scaleTo={0.97}
+            accessibilityRole="button"
+            accessibilityLabel={copy.action}
+            accessibilityState={{ busy: loading }}
+          >
+            <Text style={styles.primaryButtonText}>{loading ? copy.busy : copy.action}</Text>
+          </PressableScale>
+
+          {mode === 'reset' ? (
+            <Pressable onPress={() => switchMode('login')} style={styles.back} accessibilityRole="button">
+              <Text style={styles.linkText}>Zurück zum Einloggen</Text>
+            </Pressable>
+          ) : null}
 
           {!authEnabled ? (
-            <TouchableOpacity style={styles.localButton} onPress={continueLocal} activeOpacity={0.78}>
+            <PressableScale style={styles.localButton} onPress={continueLocal} accessibilityRole="button">
               <Text style={styles.localButtonText}>Lokal weiter testen</Text>
-            </TouchableOpacity>
+            </PressableScale>
           ) : null}
         </View>
       </ScrollView>
@@ -206,17 +387,72 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.marginMain,
     paddingVertical: 42,
   },
+  contentDesktop: {
+    maxWidth: 1040,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 72,
+  },
   hero: {
     alignItems: 'center',
-    marginBottom: 28,
+    marginBottom: 22,
   },
   heroText: {
-    marginTop: 14,
+    marginTop: 6,
     maxWidth: 330,
     textAlign: 'center',
     color: Colors.onSurfaceVariant,
     fontSize: FontSizes.bodyMd,
     lineHeight: 23,
+  },
+  heroDesktop: {
+    flex: 1,
+    marginBottom: 0,
+  },
+  heroTextDesktop: {
+    maxWidth: 460,
+    fontSize: FontSizes.bodyLg,
+    lineHeight: 27,
+  },
+  wordmark: {
+    marginTop: 14,
+    fontSize: 34,
+    fontWeight: '800',
+    letterSpacing: -0.8,
+    color: Colors.brandDeep,
+  },
+  wordmarkDesktop: {
+    marginTop: 26,
+    fontSize: 52,
+    letterSpacing: -1.6,
+  },
+  cardDesktop: {
+    width: 460,
+  },
+  switch: {
+    flexDirection: 'row',
+    padding: 4,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.surfaceContainer,
+    marginBottom: 22,
+  },
+  switchThumb: {
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.brandDeepGreen,
+  },
+  switchItem: {
+    flex: 1,
+    minHeight: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  switchText: {
+    fontSize: FontSizes.bodySm,
+    fontWeight: '800',
+    color: Colors.onSurfaceVariant,
+  },
+  switchTextActive: {
+    color: Colors.onPrimary,
   },
   card: {
     borderRadius: Radii.xl,
@@ -227,8 +463,8 @@ const styles = StyleSheet.create({
     ...Shadows.soft,
   },
   title: {
-    fontSize: FontSizes.h2,
-    fontWeight: '900',
+    fontSize: 26,
+    fontWeight: '800',
     color: Colors.onSurface,
     letterSpacing: 0,
     textAlign: 'center',
@@ -301,8 +537,7 @@ const styles = StyleSheet.create({
     height: 54,
     borderRadius: Radii.md,
     backgroundColor: Colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: Colors.outlineSoft,
+    borderWidth: 2,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
@@ -314,6 +549,48 @@ const styles = StyleSheet.create({
     color: Colors.onSurface,
     fontSize: FontSizes.bodyMd,
     padding: 0,
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null),
+  },
+  inputWrapError: {
+    borderColor: Colors.error,
+  },
+  validMark: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.brandDeepGreen,
+  },
+  hint: {
+    fontSize: FontSizes.labelMd,
+    fontWeight: '700',
+    color: Colors.error,
+  },
+  meter: {
+    height: 5,
+    borderRadius: 3,
+    overflow: 'hidden',
+    backgroundColor: Colors.surfaceContainerHigh,
+  },
+  meterFill: {
+    height: '100%',
+    borderRadius: 3,
+    backgroundColor: Colors.brandGreen,
+  },
+  forgot: {
+    alignSelf: 'flex-end',
+    paddingVertical: 4,
+    marginTop: -4,
+    marginBottom: 14,
+  },
+  back: {
+    alignItems: 'center',
+    paddingVertical: 12,
+    marginTop: 6,
+  },
+  primaryButtonBusy: {
+    opacity: 0.75,
   },
   primaryButton: {
     height: 54,
@@ -325,18 +602,10 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 4,
   },
-  buttonDisabled: {
-    opacity: 0.45,
-  },
   primaryButtonText: {
     fontSize: FontSizes.bodyMd,
     fontWeight: '900',
     color: Colors.onPrimary,
-  },
-  links: {
-    alignItems: 'center',
-    gap: 12,
-    marginTop: 18,
   },
   linkText: {
     fontSize: FontSizes.labelMd,
@@ -344,7 +613,7 @@ const styles = StyleSheet.create({
     color: Colors.primary,
   },
   localButton: {
-    marginTop: 18,
+    marginTop: 12,
     height: 46,
     borderRadius: Radii.md,
     alignItems: 'center',

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import BrandMark from './BrandMark';
+import { finishBoot } from '../lib/boot';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
 
 interface ErrorBoundaryState {
@@ -15,6 +16,7 @@ export default class ErrorBoundary extends React.Component<React.PropsWithChildr
   }
 
   componentDidCatch(error: Error) {
+    finishBoot();
     console.error('FocusLoop render error', error.message);
   }
 

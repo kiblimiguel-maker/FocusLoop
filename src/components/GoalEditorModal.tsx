@@ -8,9 +8,10 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import Animated, { SlideInDown, ZoomIn } from 'react-native-reanimated';
+import { PressableScale } from './motion';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
 import { useIsDesktop } from '../theme/layout';
@@ -79,7 +80,10 @@ export default function GoalEditorModal({ visible, goal, onClose, onSave, onDele
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <Pressable style={styles.backdrop} onPress={onClose} />
-        <View style={[styles.sheet, isDesktop && styles.sheetDesktop]}>
+        <Animated.View
+          entering={isDesktop ? ZoomIn.duration(200) : SlideInDown.duration(280)}
+          style={[styles.sheet, isDesktop && styles.sheetDesktop]}
+        >
           {isDesktop ? null : <View style={styles.sheetHandle} />}
           <View style={styles.header}>
             <View>
@@ -88,9 +92,9 @@ export default function GoalEditorModal({ visible, goal, onClose, onSave, onDele
                 {isEditing ? 'Feinjustieren und weiterziehen.' : 'Klein genug für heute, klar genug für jeden Tag.'}
               </Text>
             </View>
-            <TouchableOpacity style={styles.closeButton} onPress={onClose} activeOpacity={0.7}>
+            <PressableScale style={styles.closeButton} onPress={onClose}>
               <MaterialCommunityIcons name="close" size={22} color={Colors.onSurfaceVariant} />
-            </TouchableOpacity>
+            </PressableScale>
           </View>
 
           <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -124,14 +128,13 @@ export default function GoalEditorModal({ visible, goal, onClose, onSave, onDele
                 {CATEGORY_OPTIONS.map((option) => {
                   const active = category === option;
                   return (
-                    <TouchableOpacity
+                    <PressableScale
                       key={option}
                       style={[styles.chip, active && styles.chipActive]}
                       onPress={() => setCategory(active ? '' : option)}
-                      activeOpacity={0.75}
                     >
                       <Text style={[styles.chipText, active && styles.chipTextActive]}>{option}</Text>
-                    </TouchableOpacity>
+                    </PressableScale>
                   );
                 })}
               </View>
@@ -143,18 +146,17 @@ export default function GoalEditorModal({ visible, goal, onClose, onSave, onDele
                 {ICON_OPTIONS.map((option) => {
                   const active = icon === option;
                   return (
-                    <TouchableOpacity
+                    <PressableScale
                       key={option}
                       style={[styles.iconChoice, active && { borderColor: color, backgroundColor: `${color}18` }]}
                       onPress={() => setIcon(option)}
-                      activeOpacity={0.75}
                     >
                       <MaterialCommunityIcons
                         name={option as any}
                         size={22}
                         color={active ? color : Colors.onSurfaceVariant}
                       />
-                    </TouchableOpacity>
+                    </PressableScale>
                   );
                 })}
               </View>
@@ -166,40 +168,37 @@ export default function GoalEditorModal({ visible, goal, onClose, onSave, onDele
                 {COLOR_OPTIONS.map((option) => {
                   const active = color === option;
                   return (
-                    <TouchableOpacity
+                    <PressableScale
                       key={option}
                       style={[styles.swatchOuter, active && styles.swatchOuterActive]}
                       onPress={() => setColor(option)}
-                      activeOpacity={0.75}
                     >
                       <View style={[styles.swatch, { backgroundColor: option }]} />
-                    </TouchableOpacity>
+                    </PressableScale>
                   );
                 })}
               </View>
             </View>
           </ScrollView>
 
-          <TouchableOpacity
+          <PressableScale
             style={[styles.saveButton, !canSave && styles.saveButtonDisabled]}
             onPress={handleSave}
             disabled={!canSave}
-            activeOpacity={0.8}
           >
             <MaterialCommunityIcons name="check" size={20} color={Colors.onPrimary} />
             <Text style={styles.saveButtonText}>{saving ? 'Speichert...' : 'Speichern'}</Text>
-          </TouchableOpacity>
+          </PressableScale>
           {isEditing && onDelete ? (
-            <TouchableOpacity
+            <PressableScale
               style={styles.deleteButton}
               onPress={onDelete}
-              activeOpacity={0.7}
               accessibilityRole="button"
             >
               <Text style={styles.deleteButtonText}>Ziel löschen</Text>
-            </TouchableOpacity>
+            </PressableScale>
           ) : null}
-        </View>
+        </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -290,6 +289,7 @@ const styles = StyleSheet.create({
     fontSize: FontSizes.bodyMd,
     color: Colors.onSurface,
     letterSpacing: 0,
+    ...(Platform.OS === 'web' ? ({ outlineColor: Colors.brandGreen } as any) : null),
   },
   chipRow: {
     flexDirection: 'row',
