@@ -25,6 +25,6 @@ test('iphone zeigt Menü unten und ist installierbar', async ({ page, request })
 
   const manifest = await (await request.get('/manifest.json')).json();
   expect(manifest.display).toBe('standalone');
-  const icon = await page.locator('link[rel="apple-touch-icon"]').getAttribute('href');
+  const icon = await page.locator('link[rel="apple-touch-icon"]').first().getAttribute('href');
   expect((await request.get(icon!)).headers()['content-type']).toContain('image/png');
 });
