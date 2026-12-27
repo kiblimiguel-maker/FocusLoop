@@ -60,7 +60,19 @@ export default function MonthScreen() {
   const monthName = formatMonthYear(year, monthIndex);
 
   useEffect(() => {
-    getMonthSummary(year, monthIndex).then(setSummary);
+    let active = true;
+
+    getMonthSummary(year, monthIndex)
+      .then((nextSummary) => {
+        if (active) setSummary(nextSummary);
+      })
+      .catch(() => {
+        if (active) setSummary(null);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [getMonthSummary, goals, monthIndex, year]);
 
   const calendarCells = useMemo(() => {

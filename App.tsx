@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import NetInfo from '@react-native-community/netinfo';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ActivityIndicator,
@@ -12,9 +13,14 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import BrandMark from './src/components/BrandMark';
+import ErrorBoundary from './src/components/ErrorBoundary';
+import { useAuthStore } from './src/store/useAuthStore';
 import { useGoalStore } from './src/store/useGoalStore';
 import { Colors, FontSizes, Radii, Shadows } from './src/theme/colors';
 
+import AccountScreen from './src/screens/AccountScreen';
+import AuthScreen from './src/screens/AuthScreen';
 import OverviewScreen from './src/screens/OverviewScreen';
 import WeekScreen from './src/screens/WeekScreen';
 import MonthScreen from './src/screens/MonthScreen';
@@ -25,6 +31,7 @@ type TabParamList = {
   Week: undefined;
   Month: undefined;
   Year: undefined;
+  Account: undefined;
 };
 
 const Tab = createBottomTabNavigator<TabParamList>();
@@ -39,6 +46,7 @@ const TAB_CONFIG: {
   { name: 'Week', label: 'Woche', icon: 'calendar-week-outline', iconActive: 'calendar-week' },
   { name: 'Month', label: 'Monat', icon: 'calendar-month-outline', iconActive: 'calendar-month' },
   { name: 'Year', label: 'Jahr', icon: 'calendar-text-outline', iconActive: 'calendar-text' },
+  { name: 'Account', label: 'Konto', icon: 'account-circle-outline', iconActive: 'account-circle' },
 ];
 
 function CustomTabBar({ state, navigation }: any) {
@@ -87,15 +95,28 @@ function CustomTabBar({ state, navigation }: any) {
 
 function TopHeader() {
   const insets = useSafeAreaInsets();
+  const user = useAuthStore((state) => state.user);
+  const localMode = useAuthStore((state) => state.localMode);
+  const syncStatus = useGoalStore((state) => state.syncStatus);
+  const badgeIcon = syncStatus?.cloudEnabled
+    ? 'cloud-check-outline'
+    : localMode
+      ? 'cellphone'
+      : 'cloud-off-outline';
 
   return (
     <View style={[headerStyles.container, { paddingTop: insets.top + 10 }]}>
       <View style={headerStyles.logo}>
-        <MaterialCommunityIcons name="spa" size={24} color={Colors.primary} />
+        <BrandMark size={34} />
       </View>
-      <Text style={headerStyles.title}>Focus</Text>
+      <View style={headerStyles.titleBlock}>
+        <Text style={headerStyles.title} numberOfLines={1}>FocusLoop</Text>
+        <Text style={headerStyles.subtitle} numberOfLines={1}>
+          {user?.email ?? (localMode ? 'Lokal gesichert' : 'Premium Fokus')}
+        </Text>
+      </View>
       <View style={headerStyles.localBadge}>
-        <MaterialCommunityIcons name="database-check-outline" size={17} color={Colors.primary} />
+        <MaterialCommunityIcons name={badgeIcon as any} size={18} color={Colors.primary} />
       </View>
     </View>
   );
@@ -105,22 +126,34 @@ function LoadingScreen() {
   return (
     <View style={loadingStyles.container}>
       <View style={loadingStyles.logoCircle}>
-        <MaterialCommunityIcons name="spa" size={46} color={Colors.primary} />
+        <BrandMark size={70} />
       </View>
-      <Text style={loadingStyles.title}>Focus</Text>
+      <Text style={loadingStyles.title}>FocusLoop</Text>
       <ActivityIndicator size="small" color={Colors.primary} style={loadingStyles.loader} />
     </View>
   );
 }
 
 function AppShell() {
-  const initialize = useGoalStore((state) => state.initialize);
-  const initialized = useGoalStore((state) => state.initialized);
+  const initializeAuth = useAuthStore((state) => state.initialize);
+  const authInitialized = useAuthStore((state) => state.initialized);
+  const user = useAuthStore((state) => state.user);
+  const userId = user?.id ?? null;
+  const localMode = useAuthStore((state) => state.localMode);
+  const setUserScope = useGoalStore((state) => state.setUserScope);
+  const goalInitialized = useGoalStore((state) => state.initialized);
   const refreshTodayIfNeeded = useGoalStore((state) => state.refreshTodayIfNeeded);
+  const syncNow = useGoalStore((state) => state.syncNow);
 
   useEffect(() => {
-    initialize();
-  }, [initialize]);
+    initializeAuth();
+  }, [initializeAuth]);
+
+  useEffect(() => {
+    if (!authInitialized) return;
+    if (!userId && !localMode) return;
+    setUserScope(localMode ? null : userId);
+  }, [authInitialized, localMode, setUserScope, userId]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -130,8 +163,24 @@ function AppShell() {
     return () => clearInterval(interval);
   }, [refreshTodayIfNeeded]);
 
-  if (!initialized) {
+  useEffect(() => {
+    if (!user || !goalInitialized) return undefined;
+
+    const unsubscribe = NetInfo.addEventListener((state) => {
+      if (state.isConnected && state.isInternetReachable !== false) {
+        syncNow();
+      }
+    });
+
+    return unsubscribe;
+  }, [goalInitialized, syncNow, user]);
+
+  if (!authInitialized || ((userId || localMode) && !goalInitialized)) {
     return <LoadingScreen />;
+  }
+
+  if (!user && !localMode) {
+    return <AuthScreen />;
   }
 
   return (
@@ -147,6 +196,7 @@ function AppShell() {
           <Tab.Screen name="Week" component={WeekScreen} />
           <Tab.Screen name="Month" component={MonthScreen} />
           <Tab.Screen name="Year" component={YearScreen} />
+          <Tab.Screen name="Account" component={AccountScreen} />
         </Tab.Navigator>
       </View>
     </NavigationContainer>
@@ -156,7 +206,9 @@ function AppShell() {
 export default function App() {
   return (
     <SafeAreaProvider>
-      <AppShell />
+      <ErrorBoundary>
+        <AppShell />
+      </ErrorBoundary>
     </SafeAreaProvider>
   );
 }
@@ -184,7 +236,7 @@ const tabStyles = StyleSheet.create({
     borderTopRightRadius: 26,
     paddingTop: 10,
     paddingBottom: 8,
-    paddingHorizontal: 14,
+    paddingHorizontal: 10,
     width: '100%',
     maxWidth: 520,
     justifyContent: 'space-between',
@@ -194,7 +246,8 @@ const tabStyles = StyleSheet.create({
     ...Shadows.soft,
   },
   tab: {
-    width: 76,
+    flex: 1,
+    maxWidth: 88,
     minHeight: 54,
     borderRadius: Radii.md,
     alignItems: 'center',
@@ -235,16 +288,26 @@ const headerStyles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: Colors.surfaceContainerLowest,
     alignItems: 'center',
     justifyContent: 'center',
-    ...Shadows.soft,
+  },
+  titleBlock: {
+    flex: 1,
+    alignItems: 'center',
+    minWidth: 0,
   },
   title: {
-    fontSize: 28,
+    fontSize: 24,
+    fontWeight: '900',
+    letterSpacing: 0,
+    color: Colors.brandDeep,
+  },
+  subtitle: {
+    marginTop: 1,
+    fontSize: FontSizes.labelSm,
     fontWeight: '800',
     letterSpacing: 0,
-    color: Colors.onSurface,
+    color: Colors.onSurfaceVariant,
   },
   localBadge: {
     width: 42,
@@ -266,10 +329,10 @@ const loadingStyles = StyleSheet.create({
     backgroundColor: Colors.warmBackground,
   },
   logoCircle: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    backgroundColor: Colors.surfaceContainerLowest,
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    backgroundColor: Colors.brandDeep,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 16,
