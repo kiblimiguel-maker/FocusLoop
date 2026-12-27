@@ -117,7 +117,12 @@ interface GoalState {
 
   initialize: () => Promise<void>;
   setUserScope: (userId: string | null) => Promise<void>;
+  /** Letzter Abgleich ist fehlgeschlagen, etwa ohne Internet. */
+  syncFailed: boolean;
   syncNow: () => Promise<void>;
+  /** Regelmäßiger, leiser Abgleich im Hintergrund. */
+  syncQuietly: () => Promise<void>;
+  showLatest: () => Promise<void>;
   loadGoals: (date?: string) => Promise<void>;
   addGoal: (inputOrTitle: GoalInput | string, category?: string, targetCount?: number) => Promise<void>;
   updateGoal: (goalId: string, input: GoalInput) => Promise<void>;
@@ -240,6 +245,7 @@ export const useGoalStore = create<GoalState>((set, get) => ({
   error: null,
   userId: null,
   syncStatus: null,
+  syncFailed: false,
 
   initialize: async () => {
     if (get().initialized) return;
@@ -265,26 +271,55 @@ export const useGoalStore = create<GoalState>((set, get) => ({
     setRepositoryUser(userId);
     set({ userId, initialized: false, loading: true, error: null });
     await initDB();
-    try {
-      const syncStatus = await syncCloudData();
-      set({ syncStatus });
-    } catch (error) {
-      console.warn('Cloud sync failed, using local cache', error);
-      set({ error: 'Cloud Sync ist gerade nicht erreichbar. Lokale Daten bleiben verfügbar.' });
-    }
+
+    // Gibt es schon Daten auf dem Gerät, sofort zeigen und im Hintergrund abgleichen
+    const { lastSyncedAt } = await getRepositoryStatus();
+    const firstSync = get().syncNow();
+    if (!lastSyncedAt) await firstSync;
+    if (get().userId !== userId) return;
     await get().loadGoals(toDateKey());
     set({ initialized: true, loading: false });
   },
 
   syncNow: async () => {
     try {
-      const syncStatus = await syncCloudData();
-      set({ syncStatus, error: null });
-      await get().loadGoals(get().currentDate);
+      await syncCloudData();
+      set({ syncFailed: false, error: null });
     } catch (error) {
-      console.warn('Manual sync failed', error);
-      set({ error: 'Synchronisation fehlgeschlagen. Änderungen werden später erneut gesendet.' });
+      console.warn('Sync failed', error);
+      set({
+        syncFailed: true,
+        error: 'Synchronisation fehlgeschlagen. Änderungen werden später erneut gesendet.',
+      });
     }
+    await get().showLatest();
+  },
+
+  syncQuietly: async () => {
+    let changed = false;
+    try {
+      changed = await syncCloudData({ onlyIfChanged: true });
+      if (get().syncFailed) set({ syncFailed: false, error: null });
+    } catch {
+      if (!get().syncFailed) set({ syncFailed: true });
+    }
+
+    if (changed) {
+      await get().showLatest();
+      return;
+    }
+    const [shown, next] = [get().syncStatus, await getRepositoryStatus()];
+    const minute = (status: RepositoryStatus | null) => status?.lastSyncedAt?.slice(0, 16);
+    if (shown?.pendingCount !== next.pendingCount || minute(shown) !== minute(next)) {
+      set({ syncStatus: next });
+    }
+  },
+
+  // Ohne Ladeanzeige, und nur wenn inzwischen kein anderer Tag gewählt wurde
+  showLatest: async () => {
+    const date = get().currentDate;
+    const [goals, syncStatus] = await Promise.all([getGoalsForDate(date), getRepositoryStatus()]);
+    set(get().currentDate === date ? { goals, syncStatus } : { syncStatus });
   },
 
   loadGoals: async (date = get().currentDate) => {
@@ -312,8 +347,8 @@ export const useGoalStore = create<GoalState>((set, get) => ({
     }
 
     await createGoal(sanitizedInput);
-    await get().syncNow();
-    await get().loadGoals(get().currentDate);
+    await get().showLatest();
+    void get().syncNow();
   },
 
   updateGoal: async (goalId, input) => {
@@ -324,8 +359,8 @@ export const useGoalStore = create<GoalState>((set, get) => ({
     }
 
     await updateGoal(goalId, sanitizedInput);
-    await get().syncNow();
-    await get().loadGoals(get().currentDate);
+    await get().showLatest();
+    void get().syncNow();
   },
 
   toggleGoalCompletion: async (goalId, completed) => {
@@ -346,8 +381,8 @@ export const useGoalStore = create<GoalState>((set, get) => ({
 
     try {
       await setGoalCompleted(goalId, currentDate, completed);
-      await get().syncNow();
-      await get().loadGoals(currentDate);
+      await get().showLatest();
+      void get().syncNow();
     } catch (error) {
       console.error('Failed to toggle goal', error);
       await get().loadGoals(currentDate);
@@ -357,8 +392,8 @@ export const useGoalStore = create<GoalState>((set, get) => ({
 
   deleteGoal: async (goalId) => {
     await archiveGoal(goalId);
-    await get().syncNow();
-    await get().loadGoals(get().currentDate);
+    await get().showLatest();
+    void get().syncNow();
   },
 
   setCurrentDate: async (date) => {

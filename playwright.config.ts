@@ -5,6 +5,8 @@ const e2eBaseUrl = `http://127.0.0.1:${e2ePort}`;
 
 export default defineConfig({
   testDir: './e2e',
+  // Braucht einen eigenen Build mit nachgestelltem Server: npm run test:sync
+  testIgnore: 'abgleich.spec.ts',
   timeout: 60_000,
   expect: {
     timeout: 10_000,

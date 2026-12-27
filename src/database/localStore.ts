@@ -3,6 +3,7 @@ import { getLocalTimestamp, toDateKey } from '../utils/dates';
 import { isSupabaseConfigured } from '../lib/env';
 import { supabase } from '../lib/supabase';
 import { appStorage, readJson, writeJson } from '../lib/storage';
+import { applyPending, isOutdated, queueMutation, visibleState } from './syncMerge';
 import type { GoalEntryRecord, GoalRecord, GoalWithEntry, PendingMutation } from './types';
 
 export type { Achievement, GoalEntryRecord, GoalRecord, GoalWithEntry, PendingMutation } from './types';
@@ -32,6 +33,9 @@ const REMOTE_COMPLETIONS_TABLE = 'daily_completions';
 
 let activeUserId: string | null = null;
 let activeScope = 'local';
+/** Was dieses Fenster zuletzt kannte, damit auch Änderungen aus einem zweiten Tab auffallen. */
+let knownState = '';
+let lastCheckedAt: string | null = null;
 
 function createEmptyStorage(): StorageShape {
   return {
@@ -49,6 +53,19 @@ function storageKey() {
 
 function cloudAvailable() {
   return Boolean(isSupabaseConfigured && supabase && activeUserId);
+}
+
+let storageQueue: Promise<unknown> = Promise.resolve();
+
+/** Lesen und Schreiben gehören zusammen, sonst überschreiben sich Abgleich und Antippen gegenseitig. */
+function withStorageLock<T>(task: () => Promise<T>): Promise<T> {
+  const run = () => {
+    const locks = (globalThis.navigator as any)?.locks;
+    return locks?.request ? (locks.request(STORAGE_PREFIX, task) as Promise<T>) : task();
+  };
+  const result = storageQueue.then(run, run);
+  storageQueue = result.catch(() => undefined);
+  return result;
 }
 
 function createId() {
@@ -168,153 +185,282 @@ function isGoalVisibleOn(goal: GoalRecord, date: string) {
   return createdDate <= date && (!archivedDate || archivedDate > date) && !deletedDate;
 }
 
-async function enqueueMutation(mutation: Omit<PendingMutation, 'id' | 'created_at'>) {
-  if (!activeUserId) return;
+type NewMutation = PendingMutation extends infer M
+  ? M extends PendingMutation
+    ? Omit<M, 'id' | 'created_at'>
+    : never
+  : never;
 
-  const storage = await readStorage();
-  const pending: PendingMutation = {
-    ...mutation,
-    id: createId(),
-    created_at: getLocalTimestamp(),
-  } as PendingMutation;
+/** Speichert die Änderung und merkt sie im selben Schritt zum Senden vor. */
+async function saveChange(
+  change: (storage: StorageShape) => { storage: StorageShape; mutation: NewMutation } | null
+) {
+  await withStorageLock(async () => {
+    const result = change(await readStorage());
+    if (!result) return;
 
-  await writeStorage({
-    ...storage,
-    pending: [...storage.pending, pending],
+    const storage = activeUserId
+      ? {
+          ...result.storage,
+          pending: queueMutation(result.storage.pending, {
+            ...result.mutation,
+            id: createId(),
+            created_at: new Date().toISOString(),
+          } as PendingMutation),
+        }
+      : result.storage;
+    await writeStorage(storage);
+    knownState = visibleState(storage);
   });
 }
 
-async function upsertGoalRemote(goal: GoalRecord) {
-  if (!cloudAvailable() || !supabase || !activeUserId) return;
+const REQUEST_TIMEOUT_MS = 15_000;
+const PAGE_SIZE = 1000;
 
-  const { error } = await supabase.from('goals').upsert({
-    id: goal.id,
-    user_id: activeUserId,
-    title: goal.title,
-    category: goal.category,
-    target_count: goal.target_count,
-    icon: goal.icon,
-    color: goal.color,
-    sort_order: goal.sort_order,
-    created_at: goal.created_at,
-    updated_at: goal.updated_at,
-    archived_at: goal.archived_at,
-  });
-
-  if (error) throw error;
+/** Nach dem Aufwachen bleiben Anfragen auf dem iPhone manchmal hängen. */
+function requestTimeout() {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  return controller.signal;
 }
 
-async function archiveGoalRemote(goalId: string, archivedAt: string) {
-  if (!cloudAvailable() || !supabase) return;
-
-  const { error } = await supabase
-    .from('goals')
-    .update({ archived_at: archivedAt, updated_at: archivedAt })
-    .eq('id', goalId);
-
-  if (error) throw error;
+async function assertSession(userId: string) {
+  const session = await Promise.race([
+    supabase!.auth.getSession(),
+    new Promise<never>((_, reject) => {
+      setTimeout(() => reject(new Error('Zeitüberschreitung bei der Anmeldung.')), REQUEST_TIMEOUT_MS);
+    }),
+  ]);
+  if (session.data.session?.user.id !== userId || activeUserId !== userId) {
+    throw new Error('Die Anmeldung passt nicht zu diesen Daten.');
+  }
 }
 
-async function upsertEntryRemote(entry: GoalEntryRecord) {
-  if (!cloudAvailable() || !supabase || !activeUserId) return;
+async function fetchUpdatedAt(mutation: PendingMutation): Promise<string | null> {
+  const query =
+    mutation.type === 'upsert_completion'
+      ? supabase!
+          .from(REMOTE_COMPLETIONS_TABLE)
+          .select('updated_at')
+          .eq('goal_id', mutation.payload.goal_id)
+          .eq('date', mutation.payload.date)
+      : supabase!.from('goals').select('updated_at').eq('id', mutation.payload.id);
+  const { data, error } = await query.limit(1).abortSignal(requestTimeout());
+  if (error) throw error;
+  return data?.[0]?.updated_at ?? null;
+}
 
-  const { error } = await supabase
+// updated_at setzt immer der Server: Die Uhren der Geräte gehen nicht gleich.
+async function sendMutation(mutation: PendingMutation, userId: string) {
+  if (mutation.type === 'archive_goal') {
+    const { error } = await supabase!
+      .from('goals')
+      .update({ archived_at: mutation.payload.archived_at })
+      .eq('id', mutation.payload.id)
+      .abortSignal(requestTimeout());
+    if (error) throw error;
+    return;
+  }
+
+  const isOld = Date.now() - Date.parse(mutation.created_at) > 60_000;
+  if (isOld && isOutdated(mutation.created_at, await fetchUpdatedAt(mutation))) return;
+
+  if (mutation.type === 'upsert_goal') {
+    const goal = normalizeGoal(mutation.payload);
+    // Ohne archived_at: Eine Bearbeitung darf ein anderswo gelöschtes Ziel nicht zurückholen
+    const { error } = await supabase!
+      .from('goals')
+      .upsert({
+        id: goal.id,
+        user_id: userId,
+        title: goal.title,
+        category: goal.category,
+        target_count: goal.target_count,
+        icon: goal.icon,
+        color: goal.color,
+        sort_order: goal.sort_order,
+        created_at: goal.created_at,
+      })
+      .abortSignal(requestTimeout());
+    if (error) throw error;
+    return;
+  }
+
+  const entry = normalizeEntry(mutation.payload);
+  const { error } = await supabase!
     .from(REMOTE_COMPLETIONS_TABLE)
     .upsert(
       {
         id: entry.id,
-        user_id: activeUserId,
+        user_id: userId,
         goal_id: entry.goal_id,
         date: entry.date,
         completed: entry.completed,
         current_count: entry.current_count,
         completed_at: entry.completed_at,
         created_at: entry.created_at,
-        updated_at: entry.updated_at,
       },
       { onConflict: 'goal_id,date' }
-    );
-
+    )
+    .abortSignal(requestTimeout());
   if (error) throw error;
 }
 
-async function fetchRemoteSnapshot() {
-  if (!cloudAvailable() || !supabase) return null;
+/** Sendet vorgemerkte Änderungen. Erst wenn der Server bestätigt, verschwinden sie aus der Liste. */
+async function flushPendingMutations(userId: string) {
+  const { pending } = await withStorageLock(readStorage);
+  let sent = 0;
 
-  const [goalsResponse, entriesResponse] = await Promise.all([
-    supabase
-      .from('goals')
-      .select('id,user_id,title,category,target_count,icon,color,sort_order,created_at,updated_at,archived_at')
-      .order('sort_order', { ascending: true })
-      .order('created_at', { ascending: true }),
-    supabase
-      .from(REMOTE_COMPLETIONS_TABLE)
-      .select('id,user_id,goal_id,date,completed,current_count,completed_at,created_at,updated_at')
-      .order('date', { ascending: true }),
-  ]);
-
-  if (goalsResponse.error) throw goalsResponse.error;
-  if (entriesResponse.error) throw entriesResponse.error;
-
-  return {
-    goals: (goalsResponse.data ?? []).map(normalizeGoal),
-    entries: (entriesResponse.data ?? []).map(normalizeEntry),
-  };
-}
-
-async function flushPendingMutations() {
-  if (!cloudAvailable()) return;
-
-  const storage = await readStorage();
-  const remaining: PendingMutation[] = [];
-
-  for (const mutation of storage.pending) {
+  for (const mutation of pending) {
     try {
-      if (mutation.type === 'upsert_goal') await upsertGoalRemote(normalizeGoal(mutation.payload));
-      if (mutation.type === 'archive_goal') {
-        await archiveGoalRemote(mutation.payload.id, mutation.payload.archived_at);
-      }
-      if (mutation.type === 'upsert_completion') {
-        await upsertEntryRemote(normalizeEntry(mutation.payload));
-      }
-    } catch {
-      remaining.push(mutation);
+      await sendMutation(mutation, userId);
+    } catch (error) {
+      // Ohne Fehlercode kam keine Antwort vom Server: offline, später erneut versuchen
+      if (!(error as { code?: string })?.code) throw error;
+      console.warn('Change was rejected and stays queued', error);
+      continue;
     }
+
+    await withStorageLock(async () => {
+      if (activeUserId !== userId) throw new Error('Das Konto wurde gewechselt.');
+      const storage = await readStorage();
+      await writeStorage({
+        ...storage,
+        pending: storage.pending.filter((item) => item.id !== mutation.id),
+      });
+    });
+    sent += 1;
   }
 
-  await writeStorage({
-    ...storage,
-    pending: remaining,
-  });
+  return sent;
+}
+
+/** Kleiner Fingerabdruck des Serverstands: Anzahl und jüngste Änderung je Tabelle. */
+async function fetchFingerprint(userId: string) {
+  const parts = await Promise.all(
+    ['goals', REMOTE_COMPLETIONS_TABLE].map(async (table) => {
+      const { data, count, error } = await supabase!
+        .from(table)
+        .select('updated_at', { count: 'exact' })
+        .eq('user_id', userId)
+        .order('updated_at', { ascending: false })
+        .limit(1)
+        .abortSignal(requestTimeout());
+      if (error) throw error;
+      return `${count}:${data?.[0]?.updated_at ?? ''}`;
+    })
+  );
+  return `${userId}|${parts.join('|')}`;
+}
+
+/** Der Server liefert höchstens 1000 Zeilen auf einmal, deshalb seitenweise. */
+async function fetchAllRows(table: string, columns: string, userId: string) {
+  const rows: any[] = [];
+  for (;;) {
+    const { data, count, error } = await supabase!
+      .from(table)
+      .select(columns, { count: 'exact' })
+      .eq('user_id', userId)
+      .order('id', { ascending: true })
+      .range(rows.length, rows.length + PAGE_SIZE - 1)
+      .abortSignal(requestTimeout());
+    if (error) throw error;
+    rows.push(...(data ?? []));
+    if (!data?.length || rows.length >= (count ?? 0)) return rows;
+  }
 }
 
 export function setRepositoryUser(userId: string | null) {
+  if (activeUserId !== userId) lastCheckedAt = null;
   activeUserId = userId;
   activeScope = userId ? `user:${userId}` : 'local';
 }
 
 export async function initDB() {
-  await writeStorage(await readStorage());
+  await withStorageLock(async () => {
+    const storage = await readStorage();
+    await writeStorage(storage);
+    knownState = visibleState(storage);
+  });
 }
 
-export async function syncCloudData() {
-  if (!cloudAvailable()) {
-    return getRepositoryStatus();
+let lastFingerprint = '';
+
+/** Gleicht einmal ab und meldet, ob sich etwas Sichtbares geändert hat. */
+async function runSync(onlyIfChanged: boolean) {
+  const userId = activeUserId;
+  if (!cloudAvailable() || !userId) return false;
+
+  await assertSession(userId);
+  const sent = await flushPendingMutations(userId);
+  const fingerprint = await fetchFingerprint(userId);
+
+  if (onlyIfChanged && !sent && fingerprint === lastFingerprint) {
+    lastCheckedAt = getLocalTimestamp();
+    return false;
   }
 
-  await flushPendingMutations();
-  const remote = await fetchRemoteSnapshot();
-  if (!remote) return getRepositoryStatus();
+  const [goals, entries] = await Promise.all([
+    fetchAllRows(
+      'goals',
+      'id,user_id,title,category,target_count,icon,color,sort_order,created_at,updated_at,archived_at',
+      userId
+    ),
+    fetchAllRows(
+      REMOTE_COMPLETIONS_TABLE,
+      'id,user_id,goal_id,date,completed,current_count,completed_at,created_at,updated_at',
+      userId
+    ),
+  ]);
+  // Wurde währenddessen abgemeldet, wäre die Antwort leer und würde den Zwischenspeicher löschen
+  await assertSession(userId);
 
-  const storage = await readStorage();
-  await writeStorage({
-    ...storage,
-    goals: remote.goals,
-    entries: remote.entries,
-    lastSyncedAt: getLocalTimestamp(),
+  return withStorageLock(async () => {
+    if (activeUserId !== userId) return false;
+    const storage = await readStorage();
+    const merged = applyPending(
+      { goals: goals.map(normalizeGoal), entries: entries.map(normalizeEntry) },
+      storage.pending
+    );
+    lastCheckedAt = getLocalTimestamp();
+    await writeStorage({ ...storage, ...merged, lastSyncedAt: lastCheckedAt });
+    lastFingerprint = fingerprint;
+
+    const nextState = visibleState(merged);
+    const changed = nextState !== knownState;
+    knownState = nextState;
+    return changed;
   });
+}
 
-  return getRepositoryStatus();
+let activeSync: Promise<boolean> | null = null;
+let syncAgain = false;
+
+/** Es läuft immer nur ein Abgleich. Kommt währenddessen etwas dazu, folgt direkt noch einer. */
+export function syncCloudData({ onlyIfChanged = false } = {}): Promise<boolean> {
+  if (activeSync) {
+    if (!onlyIfChanged) syncAgain = true;
+    return activeSync;
+  }
+
+  const run = async () => {
+    let changed = false;
+    let quick = onlyIfChanged;
+    for (;;) {
+      syncAgain = false;
+      try {
+        changed = (await runSync(quick)) || changed;
+      } catch (error) {
+        if (!syncAgain) throw error;
+      }
+      if (!syncAgain) return changed;
+      quick = false;
+    }
+  };
+  activeSync = run().finally(() => {
+    activeSync = null;
+  });
+  return activeSync;
 }
 
 export async function getRepositoryStatus(): Promise<RepositoryStatus> {
@@ -324,7 +470,7 @@ export async function getRepositoryStatus(): Promise<RepositoryStatus> {
     userId: activeUserId,
     cloudEnabled: cloudAvailable(),
     pendingCount: storage.pending.length,
-    lastSyncedAt: storage.lastSyncedAt,
+    lastSyncedAt: lastCheckedAt ?? storage.lastSyncedAt,
   };
 }
 
@@ -366,117 +512,104 @@ export async function createGoal(input: {
   icon?: string;
   color?: string;
 }) {
-  const storage = await readStorage();
-  const now = getLocalTimestamp();
-  const goal = normalizeGoal({
-    id: createId(),
-    user_id: activeUserId,
-    title: input.title.trim(),
-    category: input.category?.trim() ?? '',
-    target_count: 1,
-    icon: input.icon ?? DEFAULT_ICON,
-    color: input.color ?? DEFAULT_COLOR,
-    sort_order: storage.goals.length,
-    created_at: now,
-    updated_at: now,
-    archived_at: null,
-  });
+  await saveChange((storage) => {
+    const now = getLocalTimestamp();
+    const goal = normalizeGoal({
+      id: createId(),
+      user_id: activeUserId,
+      title: input.title.trim(),
+      category: input.category?.trim() ?? '',
+      target_count: 1,
+      icon: input.icon ?? DEFAULT_ICON,
+      color: input.color ?? DEFAULT_COLOR,
+      sort_order: storage.goals.length,
+      created_at: now,
+      updated_at: now,
+      archived_at: null,
+    });
 
-  await writeStorage({
-    ...storage,
-    goals: [...storage.goals, goal],
+    return {
+      storage: { ...storage, goals: [...storage.goals, goal] },
+      mutation: { type: 'upsert_goal', payload: goal },
+    };
   });
-
-  try {
-    await upsertGoalRemote(goal);
-  } catch {
-    await enqueueMutation({ type: 'upsert_goal', payload: goal });
-  }
 }
 
 export async function updateGoal(
   goalId: string,
   input: { title: string; category?: string; icon?: string; color?: string }
 ) {
-  const storage = await readStorage();
-  const now = getLocalTimestamp();
-  const existing = storage.goals.find((goal) => goal.id === goalId);
-  if (!existing) return;
+  await saveChange((storage) => {
+    const existing = storage.goals.find((goal) => goal.id === goalId);
+    if (!existing) return null;
 
-  const updated = normalizeGoal({
-    ...existing,
-    title: input.title.trim(),
-    category: input.category?.trim() ?? '',
-    icon: input.icon ?? DEFAULT_ICON,
-    color: input.color ?? DEFAULT_COLOR,
-    updated_at: now,
+    const updated = normalizeGoal({
+      ...existing,
+      title: input.title.trim(),
+      category: input.category?.trim() ?? '',
+      icon: input.icon ?? DEFAULT_ICON,
+      color: input.color ?? DEFAULT_COLOR,
+      updated_at: getLocalTimestamp(),
+    });
+
+    return {
+      storage: {
+        ...storage,
+        goals: storage.goals.map((goal) => (goal.id === goalId ? updated : goal)),
+      },
+      mutation: { type: 'upsert_goal', payload: updated },
+    };
   });
-
-  await writeStorage({
-    ...storage,
-    goals: storage.goals.map((goal) => (goal.id === goalId ? updated : goal)),
-  });
-
-  try {
-    await upsertGoalRemote(updated);
-  } catch {
-    await enqueueMutation({ type: 'upsert_goal', payload: updated });
-  }
 }
 
 export async function archiveGoal(goalId: string) {
-  const storage = await readStorage();
-  const now = getLocalTimestamp();
-  const existing = storage.goals.find((goal) => goal.id === goalId);
-  if (!existing) return;
+  await saveChange((storage) => {
+    if (!storage.goals.some((goal) => goal.id === goalId)) return null;
+    const now = getLocalTimestamp();
 
-  await writeStorage({
-    ...storage,
-    goals: storage.goals.map((goal) =>
-      goal.id === goalId ? { ...goal, archived_at: now, updated_at: now } : goal
-    ),
+    return {
+      storage: {
+        ...storage,
+        goals: storage.goals.map((goal) =>
+          goal.id === goalId ? { ...goal, archived_at: now, updated_at: now } : goal
+        ),
+      },
+      mutation: { type: 'archive_goal', payload: { id: goalId, archived_at: now } },
+    };
   });
-
-  try {
-    await archiveGoalRemote(goalId, now);
-  } catch {
-    await enqueueMutation({ type: 'archive_goal', payload: { id: goalId, archived_at: now } });
-  }
 }
 
 export async function setGoalCompleted(goalId: string, date: string, completed: boolean) {
-  const storage = await readStorage();
-  const now = getLocalTimestamp();
-  const existing = storage.entries.find((entry) => entry.goal_id === goalId && entry.date === date);
-  const entry = normalizeEntry({
-    ...(existing ?? {}),
-    id: existing?.id ?? createId(),
-    user_id: activeUserId,
-    goal_id: goalId,
-    date,
-    completed,
-    current_count: completed ? 1 : 0,
-    completed_at: completed ? now : null,
-    created_at: existing?.created_at ?? now,
-    updated_at: now,
-  });
+  await saveChange((storage) => {
+    const now = getLocalTimestamp();
+    const existing = storage.entries.find((entry) => entry.goal_id === goalId && entry.date === date);
+    const entry = normalizeEntry({
+      ...(existing ?? {}),
+      id: existing?.id ?? createId(),
+      user_id: activeUserId,
+      goal_id: goalId,
+      date,
+      completed,
+      current_count: completed ? 1 : 0,
+      completed_at: completed ? now : null,
+      created_at: existing?.created_at ?? now,
+      updated_at: now,
+    });
 
-  await writeStorage({
-    ...storage,
-    entries: existing
-      ? storage.entries.map((item) => (item.id === existing.id ? entry : item))
-      : [...storage.entries, entry],
+    return {
+      storage: {
+        ...storage,
+        entries: existing
+          ? storage.entries.map((item) => (item.id === existing.id ? entry : item))
+          : [...storage.entries, entry],
+      },
+      mutation: { type: 'upsert_completion', payload: entry },
+    };
   });
-
-  try {
-    await upsertEntryRemote(entry);
-  } catch {
-    await enqueueMutation({ type: 'upsert_completion', payload: entry });
-  }
 }
 
 export async function clearAllLocalData() {
-  await writeStorage(createEmptyStorage());
+  await withStorageLock(() => writeStorage(createEmptyStorage()));
 }
 
 export function isActiveOn(goal: GoalRecord, date = toDateKey()) {

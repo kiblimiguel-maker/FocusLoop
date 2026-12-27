@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run src",
     "test:e2e": "playwright test",
+    "test:sync": "playwright test -c playwright.sync.config.ts",
     "build": "npm run build:web",
     "build:web": "expo export --platform web && node scripts/prepare-web-dist.mjs",
     "serve:dist": "npx --yes serve dist -l 8082",

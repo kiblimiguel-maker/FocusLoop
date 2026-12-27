@@ -25,7 +25,7 @@ function Row({ icon, label, value }: { icon: string; label: string; value: strin
 export default function AccountScreen() {
   const isDesktop = useIsDesktop();
   const { user, localMode, signOut, authEnabled, updatePassword, loading, notice, error: authError } = useAuthStore();
-  const { syncNow, syncStatus, error } = useGoalStore();
+  const { syncNow, syncStatus, syncFailed, error } = useGoalStore();
   const [newPassword, setNewPassword] = useState('');
 
   const handleUpdatePassword = async () => {
@@ -48,9 +48,9 @@ export default function AccountScreen() {
         <View style={[styles.card, isDesktop && styles.cardDesktop]}>
           <Text style={styles.cardTitle}>Cloud & Session</Text>
           <Row
-            icon={syncStatus?.cloudEnabled ? 'cloud-check-outline' : 'cloud-off-outline'}
-            label="Sync Status"
-            value={syncStatus?.cloudEnabled ? 'Supabase aktiv' : authEnabled ? 'Offline Cache aktiv' : 'Nicht konfiguriert'}
+            icon={syncStatus?.cloudEnabled && !syncFailed ? 'cloud-check-outline' : 'cloud-off-outline'}
+            label="Abgleich zwischen Geräten"
+            value={syncStatus?.cloudEnabled ? (syncFailed ? 'Gerade keine Verbindung' : 'Läuft automatisch') : authEnabled ? 'Offline Cache aktiv' : 'Nicht konfiguriert'}
           />
           <Row
             icon="clock-check-outline"

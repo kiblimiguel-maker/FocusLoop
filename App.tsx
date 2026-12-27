@@ -4,6 +4,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import NetInfo from '@react-native-community/netinfo';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  AppState,
   Platform,
   StyleSheet,
   Text,
@@ -37,6 +38,9 @@ type TabParamList = {
   Year: undefined;
   Account: undefined;
 };
+
+/** So schnell erscheint eine Änderung von einem anderen Gerät, solange die App offen ist. */
+const SYNC_INTERVAL_MS = 5000;
 
 const Tab = createBottomTabNavigator<TabParamList>();
 
@@ -140,8 +144,13 @@ function TopHeader() {
   const user = useAuthStore((state) => state.user);
   const localMode = useAuthStore((state) => state.localMode);
   const syncStatus = useGoalStore((state) => state.syncStatus);
+  const syncFailed = useGoalStore((state) => state.syncFailed);
   const badgeIcon = syncStatus?.cloudEnabled
-    ? 'cloud-check-outline'
+    ? syncFailed
+      ? 'cloud-off-outline'
+      : syncStatus.pendingCount > 0
+        ? 'cloud-upload-outline'
+        : 'cloud-check-outline'
     : localMode
       ? 'cellphone'
       : 'cloud-off-outline';
@@ -185,7 +194,7 @@ function AppShell() {
   const setUserScope = useGoalStore((state) => state.setUserScope);
   const goalInitialized = useGoalStore((state) => state.initialized);
   const refreshTodayIfNeeded = useGoalStore((state) => state.refreshTodayIfNeeded);
-  const syncNow = useGoalStore((state) => state.syncNow);
+  const syncQuietly = useGoalStore((state) => state.syncQuietly);
 
   useEffect(() => {
     initializeAuth();
@@ -205,17 +214,29 @@ function AppShell() {
     return () => clearInterval(interval);
   }, [refreshTodayIfNeeded]);
 
+  // Mit den anderen Geräten gleich bleiben: beim Öffnen, bei neuer Verbindung und regelmäßig
   useEffect(() => {
-    if (!user || !goalInitialized) return undefined;
+    if (!userId || !goalInitialized) return undefined;
 
-    const unsubscribe = NetInfo.addEventListener((state) => {
-      if (state.isConnected && state.isInternetReachable !== false) {
-        syncNow();
-      }
+    const syncWhenVisible = () => {
+      if (AppState.currentState === 'active') syncQuietly();
+    };
+    const interval = setInterval(syncWhenVisible, SYNC_INTERVAL_MS);
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      refreshTodayIfNeeded();
+      syncQuietly();
+    });
+    const stopNetInfo = NetInfo.addEventListener((state) => {
+      if (state.isConnected && state.isInternetReachable !== false) syncWhenVisible();
     });
 
-    return unsubscribe;
-  }, [goalInitialized, syncNow, user]);
+    return () => {
+      clearInterval(interval);
+      appState.remove();
+      stopNetInfo();
+    };
+  }, [goalInitialized, refreshTodayIfNeeded, syncQuietly, userId]);
 
   const signedIn = Boolean(userId) || localMode;
   const loading = !authInitialized || (signedIn && !goalInitialized);
