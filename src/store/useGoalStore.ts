@@ -12,7 +12,8 @@ import {
   initDB,
   isActiveOn,
   setRepositoryUser,
-  setGoalCompleted,
+  reorderGoals as saveOrder,
+  setGoalProgress,
   syncCloudData,
   updateGoal,
 } from '../database/db';
@@ -29,7 +30,7 @@ import {
   toDateKey,
 } from '../utils/dates';
 import { normalizeGoalInput } from '../utils/goalValidation';
-import { calculateConsistency, calculateGoalProgress } from '../utils/progress';
+import { calculateConsistency, calculateGoalProgress, stepGoal } from '../utils/progress';
 
 export type Goal = GoalRecord;
 export type { GoalWithEntry };
@@ -39,6 +40,7 @@ export interface GoalInput {
   category?: string;
   icon?: string;
   color?: string;
+  target_count?: number;
 }
 
 export interface DayProgress {
@@ -124,10 +126,13 @@ interface GoalState {
   syncQuietly: () => Promise<void>;
   showLatest: () => Promise<void>;
   loadGoals: (date?: string) => Promise<void>;
-  addGoal: (inputOrTitle: GoalInput | string, category?: string, targetCount?: number) => Promise<void>;
+  addGoal: (input: GoalInput) => Promise<void>;
   updateGoal: (goalId: string, input: GoalInput) => Promise<void>;
-  toggleGoalCompletion: (goalId: string, completed: boolean) => Promise<void>;
+  /** Ohne `step` wie Antippen: weiterzählen, oder bei geschafften Zielen einen Schritt zurück. */
+  stepGoal: (goalId: string, step?: 1 | -1) => Promise<void>;
   deleteGoal: (goalId: string) => Promise<void>;
+  restoreGoal: (goalId: string) => Promise<void>;
+  reorderGoals: (orderedIds: string[]) => Promise<void>;
   setCurrentDate: (date: string) => Promise<void>;
   refreshTodayIfNeeded: () => Promise<void>;
 
@@ -334,11 +339,7 @@ export const useGoalStore = create<GoalState>((set, get) => ({
     }
   },
 
-  addGoal: async (inputOrTitle, category = '') => {
-    const input =
-      typeof inputOrTitle === 'string'
-        ? { title: inputOrTitle, category }
-        : inputOrTitle;
+  addGoal: async (input) => {
     const sanitizedInput = normalizeGoalInput(input);
 
     if (!sanitizedInput) {
@@ -363,8 +364,11 @@ export const useGoalStore = create<GoalState>((set, get) => ({
     void get().syncNow();
   },
 
-  toggleGoalCompletion: async (goalId, completed) => {
+  stepGoal: async (goalId, step) => {
     const { currentDate, goals } = get();
+    const target = goals.find((goal) => goal.id === goalId);
+    if (!target) return;
+    const { count, completed } = stepGoal(target, step);
 
     set({
       goals: goals.map((goal) =>
@@ -372,7 +376,7 @@ export const useGoalStore = create<GoalState>((set, get) => ({
           ? {
               ...goal,
               completed,
-              current_count: completed ? 1 : 0,
+              current_count: count,
               completed_at: completed ? new Date().toISOString() : null,
             }
           : goal
@@ -380,7 +384,7 @@ export const useGoalStore = create<GoalState>((set, get) => ({
     });
 
     try {
-      await setGoalCompleted(goalId, currentDate, completed);
+      await setGoalProgress(goalId, currentDate, count, completed);
       await get().showLatest();
       void get().syncNow();
     } catch (error) {
@@ -392,6 +396,21 @@ export const useGoalStore = create<GoalState>((set, get) => ({
 
   deleteGoal: async (goalId) => {
     await archiveGoal(goalId);
+    await get().showLatest();
+    void get().syncNow();
+  },
+
+  restoreGoal: async (goalId) => {
+    await archiveGoal(goalId, false);
+    await get().showLatest();
+    void get().syncNow();
+  },
+
+  reorderGoals: async (orderedIds) => {
+    set({
+      goals: [...get().goals].sort((a, b) => orderedIds.indexOf(a.id) - orderedIds.indexOf(b.id)),
+    });
+    await saveOrder(orderedIds);
     await get().showLatest();
     void get().syncNow();
   },

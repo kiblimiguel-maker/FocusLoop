@@ -22,15 +22,28 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { Gesture } from 'react-native-gesture-handler';
+import { tick } from '../lib/haptics';
 import { Colors } from '../theme/colors';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 const SNAPPY = { damping: 16, stiffness: 260, mass: 0.7 };
 
+let dragged: ReturnType<typeof setTimeout> | null = null;
+
+/** Nach einer Wischgeste meldet der Browser oft noch einen Klick. Der darf nichts auslösen. */
+export function markDrag() {
+  if (dragged) clearTimeout(dragged);
+  dragged = setTimeout(() => {
+    dragged = null;
+  }, 60);
+}
+
 /** Knopf, der beim Drücken spürbar nachgibt. */
 export function PressableScale({
   style,
   scaleTo = 0.95,
+  onPress,
   onPressIn,
   onPressOut,
   ...props
@@ -41,6 +54,9 @@ export function PressableScale({
   return (
     <AnimatedPressable
       {...props}
+      onPress={(event) => {
+        if (!dragged) onPress?.(event);
+      }}
       onPressIn={(event) => {
         scale.value = withTiming(scaleTo, { duration: 90 });
         onPressIn?.(event);
@@ -89,12 +105,21 @@ export function CountUp({
     return () => cancelAnimationFrame(frame);
   }, [duration, reduced, value]);
 
-  return <Text style={style}>{shown}{suffix}</Text>;
+  return (
+    <Text style={style}>
+      {shown}
+      {suffix}
+    </Text>
+  );
 }
 
-/** Federt kurz, wenn sich `value` ändert (nicht beim ersten Anzeigen). */
-export function Bump({ value, children, style }: {
-  value: string | number;
+/** Federt kurz, wenn sich `value` ändert (nicht beim ersten Anzeigen und nicht bei `false`). */
+export function Bump({
+  value,
+  children,
+  style,
+}: {
+  value: string | number | boolean;
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
 }) {
@@ -105,6 +130,7 @@ export function Bump({ value, children, style }: {
   useEffect(() => {
     if (previous.current === value) return;
     previous.current = value;
+    if (value === false) return;
     scale.value = withSequence(withTiming(1.12, { duration: 120 }), withSpring(1, SNAPPY));
   }, [scale, value]);
 
@@ -112,7 +138,12 @@ export function Bump({ value, children, style }: {
 }
 
 /** Balken, der auf seinen Prozentwert wächst. */
-export function GrowBar({ percent, vertical = false, delay = 0, style }: {
+export function GrowBar({
+  percent,
+  vertical = false,
+  delay = 0,
+  style,
+}: {
   percent: number;
   vertical?: boolean;
   delay?: number;
@@ -130,7 +161,12 @@ export function GrowBar({ percent, vertical = false, delay = 0, style }: {
 }
 
 /** Erscheint mit kleinem Versatz, sobald `shown` gesetzt ist. */
-export function PopIn({ shown, delay = 0, style, children }: {
+export function PopIn({
+  shown,
+  delay = 0,
+  style,
+  children,
+}: {
   shown: boolean;
   delay?: number;
   style?: StyleProp<ViewStyle>;
@@ -150,10 +186,7 @@ export function PopIn({ shown, delay = 0, style, children }: {
 }
 
 /** Hintergrund, der zur aktiven Auswahl gleitet. */
-export function SlidingHighlight({ target, style }: {
-  target?: LayoutRectangle;
-  style?: StyleProp<ViewStyle>;
-}) {
+export function SlidingHighlight({ target, style }: { target?: LayoutRectangle; style?: StyleProp<ViewStyle> }) {
   const x = useSharedValue(0);
   const y = useSharedValue(0);
   const width = useSharedValue(0);
@@ -194,6 +227,70 @@ export function useLayouts() {
     });
   };
   return [layouts, measure] as const;
+}
+
+const PAGE_SWIPE = 64;
+
+/** Zeitraum durch Wischen wechseln. `style` gehört auf den Inhalt, der mitgeht. */
+export function useSwipePages({
+  page,
+  canNext,
+  onPrev,
+  onNext,
+}: {
+  /** Sortierbarer Schlüssel des gezeigten Zeitraums. Ändert er sich, gleitet der neue Inhalt herein. */
+  page: string | undefined;
+  canNext: boolean;
+  onPrev: () => void;
+  onNext: () => void;
+}) {
+  const x = useSharedValue(0);
+  const fade = useSharedValue(1);
+  const reduced = useReducedMotion();
+  const previous = useRef(page);
+  const armed = useRef(false);
+
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = page;
+    if (!before || !page || before === page || reduced) return;
+    x.value = page > before ? 44 : -44;
+    fade.value = 0;
+    x.value = withSpring(0, { damping: 19, stiffness: 210, mass: 0.8 });
+    fade.value = withTiming(1, { duration: 220 });
+  }, [fade, page, reduced, x]);
+
+  // Eine Geste gehört immer zu genau einem Bereich, bei zwei Spalten braucht jede ihre eigene
+  const createGesture = () =>
+    Gesture.Pan()
+      .runOnJS(true)
+      .activeOffsetX([-14, 14])
+      .failOffsetY([-12, 12])
+      .onStart(() => {
+        armed.current = false;
+      })
+      .onUpdate(({ translationX }) => {
+        markDrag();
+        const blocked = translationX < 0 && !canNext;
+        x.value = translationX * (blocked ? 0.12 : 0.45);
+        const ready = !blocked && Math.abs(translationX) > PAGE_SWIPE;
+        if (ready && !armed.current) tick();
+        armed.current = ready;
+      })
+      .onEnd(({ translationX, velocityX }) => {
+        markDrag();
+        const flick = Math.abs(velocityX) > 600 && Math.sign(velocityX) === Math.sign(translationX);
+        if (armed.current || flick) {
+          if (translationX > 0) onPrev();
+          else if (canNext) onNext();
+        }
+      })
+      .onFinalize(() => {
+        x.value = withSpring(0, SNAPPY);
+      });
+
+  const style = useAnimatedStyle(() => ({ opacity: fade.value, transform: [{ translateX: x.value }] }));
+  return { createGesture, style };
 }
 
 const BURST_COLORS = [Colors.brandGlow, Colors.brandGreen, Colors.brandDeepGreen, Colors.surfaceBright];

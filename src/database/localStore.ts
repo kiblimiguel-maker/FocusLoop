@@ -3,6 +3,7 @@ import { getLocalTimestamp, toDateKey } from '../utils/dates';
 import { isSupabaseConfigured } from '../lib/env';
 import { supabase } from '../lib/supabase';
 import { appStorage, readJson, writeJson } from '../lib/storage';
+import { applyOrder } from '../utils/order';
 import { applyPending, isOutdated, queueMutation, visibleState } from './syncMerge';
 import type { GoalEntryRecord, GoalRecord, GoalWithEntry, PendingMutation } from './types';
 
@@ -193,7 +194,7 @@ type NewMutation = PendingMutation extends infer M
 
 /** Speichert die Änderung und merkt sie im selben Schritt zum Senden vor. */
 async function saveChange(
-  change: (storage: StorageShape) => { storage: StorageShape; mutation: NewMutation } | null
+  change: (storage: StorageShape) => { storage: StorageShape; mutations: NewMutation[] } | null
 ) {
   await withStorageLock(async () => {
     const result = change(await readStorage());
@@ -202,11 +203,15 @@ async function saveChange(
     const storage = activeUserId
       ? {
           ...result.storage,
-          pending: queueMutation(result.storage.pending, {
-            ...result.mutation,
-            id: createId(),
-            created_at: new Date().toISOString(),
-          } as PendingMutation),
+          pending: result.mutations.reduce(
+            (pending, mutation) =>
+              queueMutation(pending, {
+                ...mutation,
+                id: createId(),
+                created_at: new Date().toISOString(),
+              } as PendingMutation),
+            result.storage.pending
+          ),
         }
       : result.storage;
     await writeStorage(storage);
@@ -511,6 +516,7 @@ export async function createGoal(input: {
   category?: string;
   icon?: string;
   color?: string;
+  target_count?: number;
 }) {
   await saveChange((storage) => {
     const now = getLocalTimestamp();
@@ -519,7 +525,7 @@ export async function createGoal(input: {
       user_id: activeUserId,
       title: input.title.trim(),
       category: input.category?.trim() ?? '',
-      target_count: 1,
+      target_count: input.target_count ?? 1,
       icon: input.icon ?? DEFAULT_ICON,
       color: input.color ?? DEFAULT_COLOR,
       sort_order: storage.goals.length,
@@ -530,14 +536,14 @@ export async function createGoal(input: {
 
     return {
       storage: { ...storage, goals: [...storage.goals, goal] },
-      mutation: { type: 'upsert_goal', payload: goal },
+      mutations: [{ type: 'upsert_goal', payload: goal }],
     };
   });
 }
 
 export async function updateGoal(
   goalId: string,
-  input: { title: string; category?: string; icon?: string; color?: string }
+  input: { title: string; category?: string; icon?: string; color?: string; target_count?: number }
 ) {
   await saveChange((storage) => {
     const existing = storage.goals.find((goal) => goal.id === goalId);
@@ -549,6 +555,7 @@ export async function updateGoal(
       category: input.category?.trim() ?? '',
       icon: input.icon ?? DEFAULT_ICON,
       color: input.color ?? DEFAULT_COLOR,
+      target_count: input.target_count ?? existing.target_count,
       updated_at: getLocalTimestamp(),
     });
 
@@ -557,29 +564,49 @@ export async function updateGoal(
         ...storage,
         goals: storage.goals.map((goal) => (goal.id === goalId ? updated : goal)),
       },
-      mutation: { type: 'upsert_goal', payload: updated },
+      mutations: [{ type: 'upsert_goal', payload: updated }],
     };
   });
 }
 
-export async function archiveGoal(goalId: string) {
+/** Mit `archived = false` kommt ein eben gelöschtes Ziel samt Verlauf zurück. */
+export async function archiveGoal(goalId: string, archived = true) {
   await saveChange((storage) => {
     if (!storage.goals.some((goal) => goal.id === goalId)) return null;
     const now = getLocalTimestamp();
+    const archivedAt = archived ? now : null;
 
     return {
       storage: {
         ...storage,
         goals: storage.goals.map((goal) =>
-          goal.id === goalId ? { ...goal, archived_at: now, updated_at: now } : goal
+          goal.id === goalId ? { ...goal, archived_at: archivedAt, updated_at: now } : goal
         ),
       },
-      mutation: { type: 'archive_goal', payload: { id: goalId, archived_at: now } },
+      mutations: [{ type: 'archive_goal', payload: { id: goalId, archived_at: archivedAt } }],
     };
   });
 }
 
-export async function setGoalCompleted(goalId: string, date: string, completed: boolean) {
+/** Speichert die Reihenfolge. Gesendet werden nur Ziele, deren Platz sich geändert hat. */
+export async function reorderGoals(orderedIds: string[]) {
+  await saveChange((storage) => {
+    const now = getLocalTimestamp();
+    const places = applyOrder(storage.goals, orderedIds);
+    const moved = storage.goals
+      .filter((goal) => places.get(goal.id) !== goal.sort_order)
+      .map((goal) => ({ ...goal, sort_order: places.get(goal.id)!, updated_at: now }));
+    if (!moved.length) return null;
+    const byId = new Map(moved.map((goal) => [goal.id, goal]));
+
+    return {
+      storage: { ...storage, goals: storage.goals.map((goal) => byId.get(goal.id) ?? goal) },
+      mutations: moved.map((payload) => ({ type: 'upsert_goal' as const, payload })),
+    };
+  });
+}
+
+export async function setGoalProgress(goalId: string, date: string, count: number, completed: boolean) {
   await saveChange((storage) => {
     const now = getLocalTimestamp();
     const existing = storage.entries.find((entry) => entry.goal_id === goalId && entry.date === date);
@@ -590,7 +617,7 @@ export async function setGoalCompleted(goalId: string, date: string, completed: 
       goal_id: goalId,
       date,
       completed,
-      current_count: completed ? 1 : 0,
+      current_count: count,
       completed_at: completed ? now : null,
       created_at: existing?.created_at ?? now,
       updated_at: now,
@@ -603,7 +630,7 @@ export async function setGoalCompleted(goalId: string, date: string, completed: 
           ? storage.entries.map((item) => (item.id === existing.id ? entry : item))
           : [...storage.entries, entry],
       },
-      mutation: { type: 'upsert_completion', payload: entry },
+      mutations: [{ type: 'upsert_completion', payload: entry }],
     };
   });
 }

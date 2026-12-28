@@ -200,7 +200,6 @@ test('Umbenannte und gelöschte Ziele ändern sich auch auf dem anderen Gerät',
   await expect(goalCard(mac, 'Buch lesen')).toBeVisible();
 
   await mac.getByRole('button', { name: 'Buch lesen bearbeiten' }).click();
-  mac.on('dialog', (dialog) => dialog.accept());
   await mac.getByText(/löschen/i).first().click();
   await expect(goalCard(iphone, 'Buch lesen')).toHaveCount(0);
   await iphone.reload();
@@ -239,4 +238,54 @@ test('Eine offene App lädt sich bei neuer Version einmal neu, aber nicht währe
   await page.clock.runFor(130_000);
   await expect.poll(() => checks).toBeGreaterThan(before);
   expect(reloads).toBe(1);
+});
+
+test('Zählstand, Reihenfolge und Rückgängig kommen auf dem anderen Gerät an', async ({ browser }) => {
+  const server = new FakeServer();
+  const mac = await openDevice(browser, server);
+  const iphone = await openDevice(browser, server);
+  await addGoal(mac, 'Lesen');
+  await mac.getByLabel('Neues Ziel erstellen').click();
+  await mac.getByPlaceholder(/./).first().fill('Wasser');
+  await mac.getByLabel('Öfter').click();
+  await mac.getByText('Speichern', { exact: true }).click();
+
+  await mac.getByLabel('Wasser weiterzählen, 0 von 2').click();
+  await expect(iphone.getByLabel('Wasser weiterzählen, 1 von 2')).toBeVisible();
+
+  await mac.getByLabel('Ziele sortieren').click();
+  await mac.getByLabel('Wasser verschieben').press('ArrowUp');
+  await mac.getByLabel('Sortieren beenden').click();
+  await expect(iphone.getByRole('button', { name: / bearbeiten$/ }).first()).toHaveAccessibleName('Wasser bearbeiten');
+
+  await mac.getByLabel('Lesen bearbeiten').click();
+  await mac.getByText('Ziel löschen').click();
+  await expect(goalCard(mac, 'Lesen')).toHaveCount(0);
+  await mac.getByText('Rückgängig').click();
+  await expect(goalCard(mac, 'Lesen')).toBeVisible();
+  await expect.poll(() => server.tables.goals.map((goal) => goal.archived_at)).toEqual([null, null]);
+  await iphone.waitForTimeout(6000);
+  await expect(goalCard(iphone, 'Lesen')).toBeVisible();
+});
+
+test('Mit abgelaufener Sitzung startet die App ohne Internet trotzdem angemeldet', async ({ browser }) => {
+  const server = new FakeServer();
+  const page = await openDevice(browser, server);
+  await addGoal(page, 'Lesen');
+  await expect.poll(() => server.tables.goals.length).toBe(1);
+
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((name) => name.endsWith('-auth-token'))!;
+    const session = JSON.parse(localStorage[key]);
+    localStorage[key] = JSON.stringify({ ...session, expires_at: Math.floor(Date.now() / 1000) - 60 });
+  });
+  await page.context().route('https://test.supabase.invalid/**', (route) => route.abort());
+  await page.reload();
+  await expect(goalCard(page, 'Lesen')).toBeVisible();
+  await goalCard(page, 'Lesen').click();
+  await expect(doneGoal(page, 'Lesen')).toBeVisible();
+
+  await page.context().unroute('https://test.supabase.invalid/**');
+  await page.context().route('https://test.supabase.invalid/**', (route) => server.handle(route));
+  await expect.poll(() => server.tables.daily_completions[0]?.completed, { timeout: 45_000 }).toBe(true);
 });

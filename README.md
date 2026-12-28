@@ -4,7 +4,11 @@ FocusLoop ist eine mobile-first Ziel-Tracking-App für tägliche Disziplin, Prod
 
 ## Funktionen
 
-- tägliche Ziele erstellen, bearbeiten, löschen und abhaken
+- tägliche Ziele erstellen, bearbeiten, sortieren, abhaken und löschen (mit „Rückgängig“)
+- Ziele, die mehrmals am Tag zählen, zum Beispiel sechs Gläser Wasser
+- Gesten: Ziel nach rechts wischen zählt, nach links löscht; über den Ring wischen wechselt den Tag; Woche, Monat und Jahr durchblättern
+- Tastatur am Desktop: Pfeiltasten wechseln den Tag, `N` legt ein Ziel an
+- startet nach dem ersten Besuch auch ohne Internet (`public/sw.js`)
 - animierte Fortschrittsringe für Tag, Woche, Monat und Jahr
 - Tagesnavigation für Nachträge, damit vergessene Tage nicht automatisch als 0 Prozent verloren gehen
 - Wochenbalken, Monatsgrid und Jahres-Heatmap

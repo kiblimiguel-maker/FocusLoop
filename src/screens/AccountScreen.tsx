@@ -1,12 +1,22 @@
-import React, { useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import Animated, {
+  Easing,
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import BrandMark from '../components/BrandMark';
 import InstallCard from '../components/InstallCard';
+import { PressableScale } from '../components/motion';
 import { useAuthStore } from '../store/useAuthStore';
 import { useGoalStore } from '../store/useGoalStore';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
 import { DESKTOP_CONTENT_WIDTH, useIsDesktop } from '../theme/layout';
+import { formatTimestamp } from '../utils/dates';
 
 function Row({ icon, label, value }: { icon: string; label: string; value: string }) {
   return (
@@ -28,18 +38,44 @@ export default function AccountScreen() {
   const { syncNow, syncStatus, syncFailed, error } = useGoalStore();
   const [newPassword, setNewPassword] = useState('');
 
+  const [syncing, setSyncing] = useState(false);
+  const spin = useSharedValue(0);
+  const spinStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${spin.value * -360}deg` }] }));
+
+  useEffect(() => {
+    if (syncing) {
+      spin.value = 0;
+      spin.value = withRepeat(withTiming(1, { duration: 800, easing: Easing.linear }), -1);
+    } else {
+      cancelAnimation(spin);
+      spin.value = withTiming(0, { duration: 200 });
+    }
+  }, [spin, syncing]);
+
+  const handleSync = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    // Kurz sichtbar lassen, sonst wirkt ein schneller Abgleich wie ein toter Knopf
+    await Promise.all([syncNow(), new Promise((resolve) => setTimeout(resolve, 600))]);
+    setSyncing(false);
+  };
+
+  const pendingCount = syncStatus?.pendingCount ?? 0;
+
   const handleUpdatePassword = async () => {
     const success = await updatePassword(newPassword);
     if (success) setNewPassword('');
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={[styles.content, isDesktop && styles.contentDesktop]} showsVerticalScrollIndicator={false}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={[styles.content, isDesktop && styles.contentDesktop]}
+      showsVerticalScrollIndicator={false}
+    >
       <View style={styles.heroCard}>
         <BrandMark size={66} showWordmark />
-        <Text style={styles.heroText}>
-          {user?.email ?? (localMode ? 'Lokaler Modus' : 'Nicht eingeloggt')}
-        </Text>
+        <Text style={styles.heroText}>{user?.email ?? (localMode ? 'Lokaler Modus' : 'Nicht eingeloggt')}</Text>
       </View>
 
       <InstallCard />
@@ -50,31 +86,50 @@ export default function AccountScreen() {
           <Row
             icon={syncStatus?.cloudEnabled && !syncFailed ? 'cloud-check-outline' : 'cloud-off-outline'}
             label="Abgleich zwischen Geräten"
-            value={syncStatus?.cloudEnabled ? (syncFailed ? 'Gerade keine Verbindung' : 'Läuft automatisch') : authEnabled ? 'Offline Cache aktiv' : 'Nicht konfiguriert'}
+            value={
+              syncStatus?.cloudEnabled
+                ? syncFailed
+                  ? 'Gerade keine Verbindung'
+                  : 'Läuft automatisch'
+                : authEnabled
+                  ? 'Offline Cache aktiv'
+                  : 'Nicht konfiguriert'
+            }
           />
           <Row
             icon="clock-check-outline"
             label="Letzter Sync"
-            value={syncStatus?.lastSyncedAt ? syncStatus.lastSyncedAt.replace('T', ' ') : 'Noch nicht synchronisiert'}
+            value={syncStatus?.lastSyncedAt ? formatTimestamp(syncStatus.lastSyncedAt) : 'Noch nicht synchronisiert'}
           />
           <Row
             icon="tray-arrow-up"
             label="Warteschlange"
-            value={`${syncStatus?.pendingCount ?? 0} ausstehende Änderung(en)`}
+            value={
+              pendingCount === 0
+                ? 'Nichts offen'
+                : pendingCount === 1
+                  ? '1 Änderung wird noch gesendet'
+                  : `${pendingCount} Änderungen werden noch gesendet`
+            }
           />
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
-          <TouchableOpacity style={styles.syncButton} onPress={syncNow} activeOpacity={0.8}>
-            <MaterialCommunityIcons name="sync" size={18} color={Colors.onPrimary} />
-            <Text style={styles.syncButtonText}>Jetzt synchronisieren</Text>
-          </TouchableOpacity>
+          {syncStatus?.cloudEnabled ? (
+            <PressableScale style={styles.syncButton} onPress={handleSync} accessibilityRole="button">
+              <Animated.View style={spinStyle}>
+                <MaterialCommunityIcons name="sync" size={18} color={Colors.onPrimary} />
+              </Animated.View>
+              <Text style={styles.syncButtonText}>{syncing ? 'Gleicht ab …' : 'Jetzt abgleichen'}</Text>
+            </PressableScale>
+          ) : null}
         </View>
 
         <View style={[styles.card, isDesktop && styles.cardDesktop]}>
           <Text style={styles.cardTitle}>Sicherheit</Text>
           <Text style={styles.securityText}>
-            Deine Cloud-Daten sind pro Nutzer isoliert. Supabase Row Level Security erlaubt nur Zugriff auf
-            Datensätze, deren user_id zu deiner Session gehört.
+            {user
+              ? 'Deine Ziele sind mit deinem Konto geschützt. Nur du kannst sie nach der Anmeldung sehen.'
+              : 'Deine Ziele liegen nur auf diesem Gerät. Niemand sonst kann sie sehen.'}
           </Text>
           {user ? (
             <View style={styles.passwordBox}>
@@ -93,11 +148,10 @@ export default function AccountScreen() {
               </View>
               {authError ? <Text style={styles.errorText}>{authError}</Text> : null}
               {notice ? <Text style={styles.noticeText}>{notice}</Text> : null}
-              <TouchableOpacity
+              <PressableScale
                 style={[styles.syncButton, newPassword.length < 8 && styles.buttonDisabled]}
                 onPress={handleUpdatePassword}
                 disabled={newPassword.length < 8 || loading}
-                activeOpacity={0.8}
               >
                 {loading ? (
                   <ActivityIndicator color={Colors.onPrimary} />
@@ -107,13 +161,15 @@ export default function AccountScreen() {
                     <Text style={styles.syncButtonText}>Passwort speichern</Text>
                   </>
                 )}
-              </TouchableOpacity>
+              </PressableScale>
             </View>
           ) : null}
           {user || localMode ? (
-            <TouchableOpacity style={styles.signOutButton} onPress={signOut} activeOpacity={0.8}>
-              <Text style={styles.signOutText}>{localMode ? 'Lokalen Modus verlassen' : 'Logout'}</Text>
-            </TouchableOpacity>
+            <PressableScale style={styles.signOutButton} onPress={signOut}>
+              <Text style={styles.signOutText}>
+                {localMode ? 'Lokalen Modus verlassen' : 'Auf diesem Gerät abmelden'}
+              </Text>
+            </PressableScale>
           ) : null}
         </View>
       </View>

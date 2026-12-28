@@ -18,7 +18,6 @@ test('Ring zeigt offene Ziele und schließt sich, Löschen geht im Dialog', asyn
   await expect(page.getByText('Noch 1 offen')).toBeVisible();
   await expect(page.getByLabel(/^Tag .*1 von 2 Zielen erledigt$/)).toHaveCount(1);
 
-  page.on('dialog', (dialog) => dialog.accept());
   await page.getByLabel('Laufen bearbeiten').click();
   await page.getByText('Ziel löschen').click();
   await expect(page.getByText('Speichern')).toHaveCount(0);

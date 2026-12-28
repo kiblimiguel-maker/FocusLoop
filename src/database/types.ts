@@ -34,7 +34,7 @@ export interface GoalWithEntry extends GoalRecord {
 
 export type PendingMutation =
   | { id: string; type: 'upsert_goal'; payload: GoalRecord; created_at: string }
-  | { id: string; type: 'archive_goal'; payload: { id: string; archived_at: string }; created_at: string }
+  | { id: string; type: 'archive_goal'; payload: { id: string; archived_at: string | null }; created_at: string }
   | { id: string; type: 'upsert_completion'; payload: GoalEntryRecord; created_at: string };
 
 export interface Achievement {

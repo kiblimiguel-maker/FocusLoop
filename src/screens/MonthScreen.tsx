@@ -1,16 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { GestureDetector } from 'react-native-gesture-handler';
+import Animated from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Svg, { Path } from 'react-native-svg';
 import BrandMark from '../components/BrandMark';
+import PeriodNav from '../components/PeriodNav';
 import ProgressRing from '../components/ProgressRing';
-import { CountUp, PopIn, PressableScale, useVisible } from '../components/motion';
+import { CountUp, PopIn, PressableScale, useSwipePages, useVisible } from '../components/motion';
 import { DayProgress, MonthSummary, useGoalStore } from '../store/useGoalStore';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
 import { DESKTOP_CONTENT_WIDTH, useIsDesktop } from '../theme/layout';
 import { loopPath } from '../utils/loopPath';
-import { formatMonthYear, getMonthDay, parseDateKey } from '../utils/dates';
+import { formatMonthYear, getMonthDay, toDateKey } from '../utils/dates';
 
 /** Perfekte Tage tragen das Logo als Ring um die Zahl. */
 const PERFECT_LOOP = loopPath(50, 38, 8, 40, 4);
@@ -39,15 +42,7 @@ function getLevelTextStyle(level: number) {
   return styles.dayTextFilled;
 }
 
-function StatCard({
-  icon,
-  label,
-  value,
-}: {
-  icon: string;
-  label: string;
-  value: string;
-}) {
+function StatCard({ icon, label, value }: { icon: string; label: string; value: string }) {
   return (
     <View style={styles.statCard}>
       <MaterialCommunityIcons name={icon as any} size={20} color={Colors.primary} />
@@ -71,9 +66,13 @@ export default function MonthScreen() {
   };
   const [summary, setSummary] = useState<MonthSummary | null>(null);
 
-  const now = parseDateKey(currentDate);
-  const year = now.getFullYear();
-  const monthIndex = now.getMonth();
+  // Blättern ändert nur diese Seite, nicht den gewählten Tag der Übersicht
+  const [month, setMonth] = useState(() => currentDate.slice(0, 7));
+  useEffect(() => setMonth(currentDate.slice(0, 7)), [currentDate]);
+  const year = Number(month.slice(0, 4));
+  const monthIndex = Number(month.slice(5)) - 1;
+  const canNext = month < toDateKey().slice(0, 7);
+  const move = (months: number) => setMonth(toDateKey(new Date(year, monthIndex + months, 1)).slice(0, 7));
   const monthName = formatMonthYear(year, monthIndex);
 
   useEffect(() => {
@@ -99,10 +98,15 @@ export default function MonthScreen() {
     return [...emptyCells, ...(summary?.days ?? [])] as Array<DayProgress | null>;
   }, [monthIndex, summary?.days, year]);
 
-  const average = visible ? summary?.average ?? 0 : 0;
-  const bestDayText = summary?.bestDay
-    ? `${getMonthDay(summary.bestDay.date)}.`
-    : '-';
+  const pages = useSwipePages({
+    page: summary?.days[0]?.date,
+    canNext,
+    onPrev: () => move(-1),
+    onNext: () => canNext && move(1),
+  });
+
+  const average = visible ? (summary?.average ?? 0) : 0;
+  const bestDayText = summary?.bestDay ? `${getMonthDay(summary.bestDay.date)}.` : '-';
 
   return (
     <ScrollView
@@ -110,92 +114,104 @@ export default function MonthScreen() {
       contentContainerStyle={[styles.contentContainer, isDesktop && styles.contentDesktop]}
       showsVerticalScrollIndicator={false}
     >
-      <View style={[styles.column, isDesktop && styles.columnMain]}>
-        <View style={styles.headerSection}>
-          <Text style={styles.title}>{monthName}</Text>
-          <Text style={styles.subtitle}>Beständigkeit aufbauen</Text>
-        </View>
-
-        <View style={styles.ringSection}>
-          <View style={styles.ringBackground}>
-            <ProgressRing progress={average} size={230} strokeWidth={14} />
-            <View style={styles.ringCenter}>
-              <CountUp value={average} suffix="%" style={styles.ringPercentage} />
-              <Text style={styles.ringLabel}>Monat</Text>
+      <GestureDetector gesture={pages.createGesture()} touchAction="pan-y">
+        <View style={[styles.column, isDesktop && styles.columnMain]}>
+          <PeriodNav
+            prevLabel="Vorheriger Monat"
+            nextLabel="Nächster Monat"
+            onPrev={() => move(-1)}
+            onNext={() => move(1)}
+            canNext={canNext}
+          >
+            <View style={styles.headerSection}>
+              <Text style={styles.title}>{monthName}</Text>
+              <Text style={styles.subtitle}>Beständigkeit aufbauen</Text>
             </View>
-          </View>
-        </View>
-      </View>
-      <View style={[styles.column, isDesktop && styles.columnSide]}>
-        <View style={styles.gridCard}>
-          <View style={styles.gridHeader}>
-            <View>
-              <Text style={styles.gridHeaderLabel}>Performance-Grid</Text>
-              <Text style={styles.gridHeaderSubline}>Tippe auf einen Tag</Text>
-            </View>
-            <Text style={styles.gridHeaderCount}>{summary?.completed ?? 0}/{summary?.total ?? 0}</Text>
-          </View>
+          </PeriodNav>
 
-          <View style={styles.weekdayRow}>
-            {WEEKDAY_HEADERS.map((label) => (
-              <View key={label} style={styles.dayCellWrapper}>
-                <Text style={styles.weekdayLabel}>{label}</Text>
+          <Animated.View style={[styles.ringSection, pages.style]}>
+            <View style={styles.ringBackground}>
+              <ProgressRing progress={average} size={230} strokeWidth={14} />
+              <View style={styles.ringCenter}>
+                <CountUp value={average} suffix="%" style={styles.ringPercentage} />
+                <Text style={styles.ringLabel}>Monat</Text>
               </View>
-            ))}
-          </View>
-
-          <View style={styles.daysGrid}>
-            {calendarCells.map((item, index) => (
-              <View key={item?.date ?? `empty-${index}`} style={styles.dayCellWrapper}>
-                {item ? (
-                  <PopIn shown={visible} delay={index * 9} style={styles.dayPop}>
-                    <PressableScale
-                      style={[styles.dayCell, getLevelStyle(item.level)]}
-                      scaleTo={0.84}
-                      onPress={() => openDay(item.date)}
-                      disabled={item.isFuture}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${getMonthDay(item.date)}. öffnen, ${item.completed} von ${item.total} Zielen erledigt`}
-                    >
-                      {item.isPerfect ? (
-                        <Svg style={StyleSheet.absoluteFill} viewBox="0 0 100 100">
-                          <Path d={PERFECT_LOOP} fill={Colors.brandGlow} />
-                        </Svg>
-                      ) : null}
-                      <Text style={[styles.dayText, getLevelTextStyle(item.level)]}>
-                        {getMonthDay(item.date)}
-                      </Text>
-                    </PressableScale>
-                  </PopIn>
-                ) : (
-                  <View style={styles.dayCell} />
-                )}
+            </View>
+          </Animated.View>
+        </View>
+      </GestureDetector>
+      <GestureDetector gesture={pages.createGesture()} touchAction="pan-y">
+        <Animated.View style={[styles.column, isDesktop && styles.columnSide, pages.style]}>
+          <View style={styles.gridCard}>
+            <View style={styles.gridHeader}>
+              <View>
+                <Text style={styles.gridHeaderLabel}>Performance-Grid</Text>
+                <Text style={styles.gridHeaderSubline}>Tippe auf einen Tag</Text>
               </View>
-            ))}
+              <Text style={styles.gridHeaderCount}>
+                {summary?.completed ?? 0}/{summary?.total ?? 0}
+              </Text>
+            </View>
+
+            <View style={styles.weekdayRow}>
+              {WEEKDAY_HEADERS.map((label) => (
+                <View key={label} style={styles.dayCellWrapper}>
+                  <Text style={styles.weekdayLabel}>{label}</Text>
+                </View>
+              ))}
+            </View>
+
+            <View style={styles.daysGrid}>
+              {calendarCells.map((item, index) => (
+                <View key={item?.date ?? `empty-${index}`} style={styles.dayCellWrapper}>
+                  {item ? (
+                    <PopIn shown={visible} delay={index * 9} style={styles.dayPop}>
+                      <PressableScale
+                        style={[styles.dayCell, getLevelStyle(item.level)]}
+                        scaleTo={0.84}
+                        onPress={() => openDay(item.date)}
+                        disabled={item.isFuture}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${getMonthDay(item.date)}. öffnen, ${item.completed} von ${item.total} Zielen erledigt`}
+                      >
+                        {item.isPerfect ? (
+                          <Svg style={StyleSheet.absoluteFill} viewBox="0 0 100 100">
+                            <Path d={PERFECT_LOOP} fill={Colors.brandGlow} />
+                          </Svg>
+                        ) : null}
+                        <Text style={[styles.dayText, getLevelTextStyle(item.level)]}>{getMonthDay(item.date)}</Text>
+                      </PressableScale>
+                    </PopIn>
+                  ) : (
+                    <View style={styles.dayCell} />
+                  )}
+                </View>
+              ))}
+            </View>
+
+            <View style={styles.legend}>
+              <Text style={styles.legendText}>Weniger</Text>
+              <View style={styles.legendDots}>
+                <View style={[styles.legendDot, styles.levelNone]} />
+                <View style={[styles.legendDot, styles.levelLow]} />
+                <View style={[styles.legendDot, styles.levelMedium]} />
+                <View style={[styles.legendDot, styles.levelPerfect]} />
+              </View>
+              <Text style={styles.legendText}>Mehr</Text>
+              <View style={styles.legendPerfect}>
+                <BrandMark size={16} />
+                <Text style={styles.legendText}>Alles geschafft</Text>
+              </View>
+            </View>
           </View>
 
-          <View style={styles.legend}>
-            <Text style={styles.legendText}>Weniger</Text>
-            <View style={styles.legendDots}>
-              <View style={[styles.legendDot, styles.levelNone]} />
-              <View style={[styles.legendDot, styles.levelLow]} />
-              <View style={[styles.legendDot, styles.levelMedium]} />
-              <View style={[styles.legendDot, styles.levelPerfect]} />
-            </View>
-            <Text style={styles.legendText}>Mehr</Text>
-            <View style={styles.legendPerfect}>
-              <BrandMark size={16} />
-              <Text style={styles.legendText}>Alles geschafft</Text>
-            </View>
+          <View style={styles.statsRow}>
+            <StatCard icon="chart-donut" label="Durchschnitt" value={`${summary?.average ?? 0}%`} />
+            <StatCard icon="fire" label="Beste Streak" value={`${summary?.bestStreak ?? 0}`} />
+            <StatCard icon="star-outline" label="Bester Tag" value={bestDayText} />
           </View>
-        </View>
-
-        <View style={styles.statsRow}>
-          <StatCard icon="chart-donut" label="Durchschnitt" value={`${summary?.average ?? 0}%`} />
-          <StatCard icon="fire" label="Beste Streak" value={`${summary?.bestStreak ?? 0}`} />
-          <StatCard icon="star-outline" label="Bester Tag" value={bestDayText} />
-        </View>
-      </View>
+        </Animated.View>
+      </GestureDetector>
     </ScrollView>
   );
 }
@@ -234,10 +250,10 @@ const styles = StyleSheet.create({
   },
   headerSection: {
     alignItems: 'center',
-    gap: Spacing.stackSm,
+    gap: 4,
   },
   title: {
-    fontSize: FontSizes.h3,
+    fontSize: 20,
     fontWeight: '800',
     color: Colors.onSurface,
     letterSpacing: 0,

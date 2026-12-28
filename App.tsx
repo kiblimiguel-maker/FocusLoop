@@ -1,15 +1,10 @@
 import React, { useEffect, useState } from 'react';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import NetInfo from '@react-native-community/netinfo';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  AppState,
-  Platform,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { StatusBar } from 'expo-status-bar';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -17,8 +12,10 @@ import BrandMark from './src/components/BrandMark';
 import ErrorBoundary from './src/components/ErrorBoundary';
 import InstallCard from './src/components/InstallCard';
 import LoopLoader from './src/components/LoopLoader';
-import { PressableScale, SlidingHighlight, useLayouts } from './src/components/motion';
+import Toast from './src/components/Toast';
+import { Bump, PressableScale, SlidingHighlight, useLayouts } from './src/components/motion';
 import { finishBoot } from './src/lib/boot';
+import { enableOfflineStart } from './src/lib/offline';
 import { updateIfOutdated } from './src/lib/update';
 import { useAuthStore } from './src/store/useAuthStore';
 import { useGoalStore } from './src/store/useGoalStore';
@@ -75,11 +72,7 @@ function CustomTabBar({ state, navigation }: any) {
       }
     >
       <View style={isDesktop ? tabStyles.sideBar : tabStyles.bar}>
-        <SlidingHighlight
-          key={placement}
-          target={layouts[`${placement}-${state.index}`]}
-          style={tabStyles.tabActive}
-        />
+        <SlidingHighlight key={placement} target={layouts[`${placement}-${state.index}`]} style={tabStyles.tabActive} />
         {state.routes.map((route: any, index: number) => {
           const isFocused = state.index === index;
           const config = TAB_CONFIG[index];
@@ -105,25 +98,23 @@ function CustomTabBar({ state, navigation }: any) {
               accessibilityState={{ selected: isFocused }}
               scaleTo={0.92}
             >
-              {config.name === 'Overview' ? (
-                <BrandMark
-                  size={23}
-                  color={isFocused ? Colors.brandDeepGreen : Colors.outline}
-                  dotColor={isFocused ? Colors.brandGreen : Colors.outline}
-                />
-              ) : (
-                <MaterialCommunityIcons
-                  name={(isFocused ? config.iconActive : config.icon) as any}
-                  size={23}
-                  color={isFocused ? Colors.primary : Colors.outline}
-                />
-              )}
+              <Bump value={isFocused}>
+                {config.name === 'Overview' ? (
+                  <BrandMark
+                    size={23}
+                    color={isFocused ? Colors.brandDeepGreen : Colors.outline}
+                    dotColor={isFocused ? Colors.brandGreen : Colors.outline}
+                  />
+                ) : (
+                  <MaterialCommunityIcons
+                    name={(isFocused ? config.iconActive : config.icon) as any}
+                    size={23}
+                    color={isFocused ? Colors.primary : Colors.outline}
+                  />
+                )}
+              </Bump>
               <Text
-                style={[
-                  tabStyles.tabLabel,
-                  isDesktop && tabStyles.sideTabLabel,
-                  isFocused && tabStyles.tabLabelActive,
-                ]}
+                style={[tabStyles.tabLabel, isDesktop && tabStyles.sideTabLabel, isFocused && tabStyles.tabLabelActive]}
               >
                 {config.label}
               </Text>
@@ -162,7 +153,9 @@ function TopHeader() {
         <BrandMark size={38} />
       </View>
       <View style={headerStyles.titleBlock}>
-        <Text style={headerStyles.title} numberOfLines={1}>FocusLoop</Text>
+        <Text style={headerStyles.title} numberOfLines={1}>
+          FocusLoop
+        </Text>
         <Text style={headerStyles.subtitle} numberOfLines={1}>
           {user?.email ?? (localMode ? 'Lokal gesichert' : 'Premium Fokus')}
         </Text>
@@ -187,6 +180,7 @@ function LoadingScreen() {
 
 function AppShell() {
   const isDesktop = useIsDesktop();
+  const insets = useSafeAreaInsets();
   const initializeAuth = useAuthStore((state) => state.initialize);
   const authInitialized = useAuthStore((state) => state.initialized);
   const user = useAuthStore((state) => state.user);
@@ -247,7 +241,9 @@ function AppShell() {
   const [sawLogin, setSawLogin] = useState(false);
 
   useEffect(() => {
-    if (!loading) finishBoot();
+    if (loading) return;
+    finishBoot();
+    enableOfflineStart();
   }, [loading]);
 
   // Nach dem Login schließt sich das Logo einmal, bevor die App erscheint
@@ -284,6 +280,7 @@ function AppShell() {
           <Tab.Screen name="Year" component={YearScreen} />
           <Tab.Screen name="Account" component={AccountScreen} />
         </Tab.Navigator>
+        <Toast bottom={isDesktop ? 24 : Math.max(insets.bottom, 10) + 86} />
       </Animated.View>
     </NavigationContainer>
   );
@@ -291,15 +288,20 @@ function AppShell() {
 
 export default function App() {
   return (
-    <SafeAreaProvider>
-      <ErrorBoundary>
-        <AppShell />
-      </ErrorBoundary>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={styles.root}>
+      <SafeAreaProvider>
+        <ErrorBoundary>
+          <AppShell />
+        </ErrorBoundary>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
   app: {
     flex: 1,
     backgroundColor: Colors.warmBackground,
@@ -390,6 +392,14 @@ const headerStyles = StyleSheet.create({
     paddingHorizontal: 22,
     paddingBottom: 12,
     backgroundColor: Colors.warmBackgroundTranslucent90,
+    // Inhalte scheinen beim Scrollen weich durch statt lesbar unter dem Kopf zu stehen
+    ...(Platform.OS === 'web'
+      ? ({
+          backgroundColor: 'rgba(230, 215, 195, 0.78)',
+          backdropFilter: 'blur(16px)',
+          WebkitBackdropFilter: 'blur(16px)',
+        } as any)
+      : null),
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255, 250, 243, 0.45)',
   },

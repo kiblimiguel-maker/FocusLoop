@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { GestureDetector } from 'react-native-gesture-handler';
+import Animated from 'react-native-reanimated';
+import PeriodNav from '../components/PeriodNav';
 import ProgressRing from '../components/ProgressRing';
-import { CountUp, GrowBar, PopIn, useVisible } from '../components/motion';
+import { CountUp, GrowBar, PopIn, useSwipePages, useVisible } from '../components/motion';
 import { DayProgress, YearSummary, useGoalStore } from '../store/useGoalStore';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
 import { DESKTOP_CONTENT_WIDTH, useIsDesktop } from '../theme/layout';
@@ -30,10 +33,7 @@ function chunkWeeks(days: DayProgress[]) {
 
   const firstDay = parseDateKey(days[0].date).getDay();
   const offset = firstDay === 0 ? 6 : firstDay - 1;
-  const cells: Array<DayProgress | null> = [
-    ...Array.from({ length: offset }, () => null),
-    ...days,
-  ];
+  const cells: Array<DayProgress | null> = [...Array.from({ length: offset }, () => null), ...days];
 
   const weeks: Array<Array<DayProgress | null>> = [];
   for (let index = 0; index < cells.length; index += 7) {
@@ -42,15 +42,7 @@ function chunkWeeks(days: DayProgress[]) {
   return weeks;
 }
 
-function StatCard({
-  icon,
-  label,
-  value,
-}: {
-  icon: string;
-  label: string;
-  value: string;
-}) {
+function StatCard({ icon, label, value }: { icon: string; label: string; value: string }) {
   return (
     <View style={styles.statCard}>
       <View style={styles.statIcon}>
@@ -67,7 +59,15 @@ export default function YearScreen() {
   const currentDate = useGoalStore((state) => state.currentDate);
   const goals = useGoalStore((state) => state.goals);
   const getYearSummary = useGoalStore((state) => state.getYearSummary);
-  const year = parseDateKey(currentDate).getFullYear();
+  // Blättern ändert nur diese Seite, nicht den gewählten Tag der Übersicht
+  const selectedYear = parseDateKey(currentDate).getFullYear();
+  const [year, setYear] = useState(selectedYear);
+  useEffect(() => setYear(selectedYear), [selectedYear]);
+  const canNext = year < new Date().getFullYear();
+  const move = (years: number) => {
+    setPicked(null);
+    setYear((value) => value + years);
+  };
   const visible = useVisible();
   const [picked, setPicked] = useState<DayProgress | null>(null);
   const [summary, setSummary] = useState<YearSummary | null>(null);
@@ -88,7 +88,14 @@ export default function YearScreen() {
     };
   }, [getYearSummary, goals, year]);
 
-  const average = visible ? summary?.average ?? 0 : 0;
+  const pages = useSwipePages({
+    page: summary ? String(summary.year) : undefined,
+    canNext,
+    onPrev: () => move(-1),
+    onNext: () => canNext && move(1),
+  });
+
+  const average = visible ? (summary?.average ?? 0) : 0;
   const pickedText = picked
     ? `${formatLongDate(picked.date)}: ${picked.total ? `${picked.completed} von ${picked.total} Zielen` : 'keine Ziele'}`
     : 'Tippe auf einen Punkt für den Tag';
@@ -97,10 +104,7 @@ export default function YearScreen() {
   // Auf dem Handy passt nicht das ganze Jahr ins Bild: mit der aktuellen Woche am rechten Rand beginnen
   const heatmapRef = useRef<ScrollView>(null);
   const [heatmapWidth, setHeatmapWidth] = useState(0);
-  const currentWeek = weeks.reduce(
-    (last, week, index) => (week.some((day) => day && !day.isFuture) ? index : last),
-    0
-  );
+  const currentWeek = weeks.reduce((last, week, index) => (week.some((day) => day && !day.isFuture) ? index : last), 0);
   useEffect(() => {
     if (isDesktop || !heatmapWidth) return;
     heatmapRef.current?.scrollTo({ x: Math.max(0, (currentWeek + 1) * WEEK_WIDTH - heatmapWidth), animated: false });
@@ -130,21 +134,37 @@ export default function YearScreen() {
       showsVerticalScrollIndicator={false}
     >
       <View style={[styles.section, isDesktop && styles.sectionDesktop]}>
-        <View style={[styles.heroSection, isDesktop && styles.columnMain]}>
-          <View style={styles.heroText}>
-            <Text style={styles.heroTitle}>Jahr {year}</Text>
-            <Text style={styles.heroSubtitle}>Deine Disziplin als Jahresbild.</Text>
+        <GestureDetector gesture={pages.createGesture()} touchAction="pan-y">
+          <View style={[styles.hero, isDesktop && styles.columnMain]}>
+            <PeriodNav
+              prevLabel="Vorheriges Jahr"
+              nextLabel="Nächstes Jahr"
+              onPrev={() => move(-1)}
+              onNext={() => move(1)}
+              canNext={canNext}
+            >
+              <Text style={styles.heroTitle}>Jahr {year}</Text>
+            </PeriodNav>
+            <Animated.View style={[styles.heroSection, pages.style]}>
+              <View style={styles.heroText}>
+                <Text style={styles.heroSubtitle}>Deine Disziplin als Jahresbild.</Text>
+              </View>
+              <View style={styles.heroRing}>
+                <ProgressRing progress={average} size={132} strokeWidth={10} />
+                <View style={styles.heroRingCenter}>
+                  <CountUp value={average} suffix="%" style={styles.heroRingValue} />
+                </View>
+              </View>
+            </Animated.View>
           </View>
-          <View style={styles.heroRing}>
-            <ProgressRing progress={average} size={132} strokeWidth={10} />
-            <View style={styles.heroRingCenter}>
-              <CountUp value={average} suffix="%" style={styles.heroRingValue} />
-            </View>
-          </View>
-        </View>
+        </GestureDetector>
 
         <View style={[styles.statsGrid, isDesktop && styles.columnMain]}>
-          <StatCard icon="checkbox-marked-circle-outline" label="Erfüllte Ziele" value={`${summary?.totalCompleted ?? 0}`} />
+          <StatCard
+            icon="checkbox-marked-circle-outline"
+            label="Erfüllte Ziele"
+            value={`${summary?.totalCompleted ?? 0}`}
+          />
           <StatCard icon="fire" label="Aktuelle Streak" value={`${summary?.currentStreak ?? 0}`} />
           <StatCard icon="trophy-outline" label="Beste Streak" value={`${summary?.bestStreak ?? 0}`} />
         </View>
@@ -153,9 +173,13 @@ export default function YearScreen() {
         <View style={styles.cardHeader}>
           <View>
             <Text style={styles.cardTitle}>Jahresübersicht</Text>
-            <Text style={styles.cardSubtitle} accessibilityLiveRegion="polite">{pickedText}</Text>
+            <Text style={styles.cardSubtitle} accessibilityLiveRegion="polite">
+              {pickedText}
+            </Text>
           </View>
-          <Text style={styles.cardValue}>{summary?.perfectDays ?? 0} {summary?.perfectDays === 1 ? 'perfekter Tag' : 'perfekte Tage'}</Text>
+          <Text style={styles.cardValue}>
+            {summary?.perfectDays ?? 0} {summary?.perfectDays === 1 ? 'perfekter Tag' : 'perfekte Tage'}
+          </Text>
         </View>
 
         <ScrollView
@@ -294,12 +318,14 @@ const styles = StyleSheet.create({
     width: 13,
     height: 13,
   },
+  hero: {
+    gap: 6,
+  },
   heroSection: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 18,
-    paddingTop: 12,
     marginBottom: 4,
   },
   heroText: {
@@ -311,6 +337,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: Colors.onBackground,
     letterSpacing: 0,
+    textAlign: 'center',
   },
   heroSubtitle: {
     marginTop: 6,

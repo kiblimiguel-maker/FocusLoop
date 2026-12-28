@@ -63,13 +63,14 @@ export function visibleState({ goals, entries }: SyncData) {
         goal.icon,
         goal.color,
         goal.sort_order,
+        goal.target_count,
         goal.created_at.slice(0, 10),
         goal.archived_at?.slice(0, 10) ?? '',
       ].join('\u0001'))
       .sort(),
     entries
-      .filter((entry) => entry.completed)
-      .map((entry) => `${entry.goal_id}:${entry.date}`)
+      .filter((entry) => entry.completed || entry.current_count > 0)
+      .map((entry) => `${entry.goal_id}:${entry.date}:${entry.completed ? 'x' : ''}${entry.current_count}`)
       .sort(),
   ]);
 }
