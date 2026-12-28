@@ -52,6 +52,22 @@ describe('Abgleich', () => {
     expect(isOutdated('2026-12-27T10:00:00Z', null, now)).toBe(false);
   });
 
+  it('holt ein eben gelöschtes Ziel mit „Rückgängig“ zurück', () => {
+    const archive = (id: string, archived_at: string | null): PendingMutation => ({
+      id, type: 'archive_goal', payload: { id: 'a', archived_at }, created_at: '2026-12-27T08:00:00Z',
+    });
+    const pending = queueMutation(queueMutation([], archive('1', '2026-12-27T08:00:00')), archive('2', null));
+    expect(pending).toHaveLength(1);
+    const merged = applyPending({ goals: [goal('a', { archived_at: '2026-12-27T08:00:00' })], entries: [] }, pending);
+    expect(merged.goals[0].archived_at).toBeNull();
+  });
+
+  it('bemerkt Teilschritte von einem anderen Gerät', () => {
+    const goals = [goal('a', { target_count: 3 })];
+    const part = { ...entry('a', false), current_count: 1 };
+    expect(visibleState({ goals, entries: [part] })).not.toBe(visibleState({ goals, entries: [] }));
+  });
+
   it('meldet nur sichtbare Unterschiede', () => {
     const before = visibleState({ goals: [goal('a')], entries: [] });
     expect(visibleState({ goals: [goal('a', { updated_at: 'x' })], entries: [entry('a', false)] })).toBe(before);

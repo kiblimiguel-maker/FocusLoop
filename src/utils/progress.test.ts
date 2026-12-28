@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { calculateConsistency, calculateGoalProgress } from './progress';
+import { calculateConsistency, calculateGoalProgress, stepGoal } from './progress';
 
 describe('progress utilities', () => {
+  it('zählt Mehrfach-Ziele hoch und wieder zurück', () => {
+    const goal = (current_count: number, target_count: number, completed = false) => ({ current_count, target_count, completed });
+    expect(stepGoal(goal(0, 1))).toEqual({ count: 1, completed: true });
+    expect(stepGoal(goal(1, 1, true))).toEqual({ count: 0, completed: false });
+    expect(stepGoal(goal(1, 3))).toEqual({ count: 2, completed: false });
+    expect(stepGoal(goal(2, 3))).toEqual({ count: 3, completed: true });
+    expect(stepGoal(goal(3, 3, true))).toEqual({ count: 2, completed: false });
+    expect(stepGoal(goal(0, 3), -1)).toEqual({ count: 0, completed: false });
+  });
+
   it('calculates the core FocusLoop ring percentage', () => {
     expect(calculateGoalProgress(1, 10)).toBe(10);
     expect(calculateGoalProgress(5, 10)).toBe(50);

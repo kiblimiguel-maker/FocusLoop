@@ -1,11 +1,13 @@
 export const GOAL_TITLE_MAX_LENGTH = 96;
 export const GOAL_CATEGORY_MAX_LENGTH = 40;
+export const GOAL_TARGET_MAX = 20;
 
 interface GoalInputLike {
   title: string;
   category?: string;
   icon?: string;
   color?: string;
+  target_count?: number;
 }
 
 function collapseWhitespace(value: string) {
@@ -29,5 +31,6 @@ export function normalizeGoalInput(input: GoalInputLike): GoalInputLike | null {
     category,
     icon: icon || undefined,
     color: isHexColor(color) ? color : undefined,
+    target_count: input.target_count && Math.min(GOAL_TARGET_MAX, Math.max(1, Math.round(input.target_count))),
   };
 }

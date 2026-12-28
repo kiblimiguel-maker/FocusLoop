@@ -1,21 +1,28 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import {
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import * as Haptics from 'expo-haptics';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
+import { GestureDetector } from 'react-native-gesture-handler';
+import Animated from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BrandMark from '../components/BrandMark';
 import GoalCard from '../components/GoalCard';
 import GoalEditorModal from '../components/GoalEditorModal';
+import PeriodNav from '../components/PeriodNav';
 import ProgressRing from '../components/ProgressRing';
-import { Bump, Burst, CountUp, GrowBar, PressableScale, SlidingHighlight, useLayouts } from '../components/motion';
+import SortableList from '../components/SortableList';
+import {
+  Bump,
+  Burst,
+  CountUp,
+  GrowBar,
+  PressableScale,
+  SlidingHighlight,
+  useLayouts,
+  useSwipePages,
+} from '../components/motion';
+import { success, tick } from '../lib/haptics';
+import { readJson, writeJson } from '../lib/storage';
 import {
   useGoalStore,
   type Achievement,
@@ -24,10 +31,19 @@ import {
   type GoalWithEntry,
   type ProductivityInsight,
 } from '../store/useGoalStore';
+import { useToast } from '../store/useToast';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
 import { DESKTOP_CONTENT_WIDTH, useIsDesktop } from '../theme/layout';
 import { addDays, formatLongDate, parseDateKey, toDateKey } from '../utils/dates';
-import { calculateGoalProgress } from '../utils/progress';
+import { calculateGoalProgress, stepGoal } from '../utils/progress';
+
+const SWIPE_HINT_KEY = 'focusloop:wischen-gezeigt';
+
+const STARTER_GOALS: GoalInput[] = [
+  { title: '10 Seiten lesen', category: 'Lesen', icon: 'book-open-page-variant', color: '#487c9d' },
+  { title: 'Wasser trinken', category: 'Gesundheit', icon: 'cup-water', color: '#4d8f8b', target_count: 6 },
+  { title: '20 Minuten bewegen', category: 'Fitness', icon: 'run', color: '#38855a' },
+];
 
 export default function OverviewScreen() {
   const insets = useSafeAreaInsets();
@@ -40,13 +56,20 @@ export default function OverviewScreen() {
     addGoal,
     updateGoal,
     deleteGoal,
-    toggleGoalCompletion,
+    restoreGoal,
+    reorderGoals,
+    stepGoal: saveStep,
     getCurrentStreak,
     getRecentDays,
     getAchievements,
     getInsight,
   } = useGoalStore();
 
+  const showToast = useToast((state) => state.show);
+  const focused = useIsFocused();
+  const [sorting, setSorting] = useState(false);
+  const [hintGoalId, setHintGoalId] = useState<string | null>(null);
+  const unlocked = useRef<Set<string> | null>(null);
   const [celebration, setCelebration] = useState(0);
   const [chipLayouts, measureChip] = useLayouts();
   const [editorOpen, setEditorOpen] = useState(false);
@@ -83,6 +106,11 @@ export default function OverviewScreen() {
       .then(([nextAchievements, nextInsight]) => {
         if (!active) return;
         setAchievements(nextAchievements);
+        const before = unlocked.current;
+        const reached = nextAchievements.filter((item) => item.unlocked);
+        unlocked.current = new Set([...(before ?? []), ...reached.map((item) => item.id)]);
+        const fresh = before && reached.find((item) => !before.has(item.id));
+        if (fresh) showToast({ text: `Erfolg freigeschaltet: ${fresh.title}`, icon: 'trophy-outline' });
         setInsight(nextInsight);
       })
       .catch(() => {
@@ -94,7 +122,7 @@ export default function OverviewScreen() {
     return () => {
       active = false;
     };
-  }, [currentDate, getAchievements, getInsight, goals]);
+  }, [currentDate, getAchievements, getInsight, goals, showToast]);
 
   const completedGoals = goals.filter((goal) => goal.completed).length;
   const totalGoals = goals.length;
@@ -135,6 +163,29 @@ export default function OverviewScreen() {
     };
   }, [dateChips, getRecentDays, goals]);
 
+  const pages = useSwipePages({
+    page: currentDate,
+    canNext: canMoveForward,
+    onPrev: () => moveDate(-1),
+    onNext: () => moveDate(1),
+  });
+
+  // Wer noch nie gewischt hat, sieht einmal, dass es geht
+  const firstGoalId = goals[0]?.id;
+  useEffect(() => {
+    if (!firstGoalId || isDesktop) return;
+    readJson(SWIPE_HINT_KEY, false).then((seen) => {
+      if (seen) return;
+      setHintGoalId(firstGoalId);
+      writeJson(SWIPE_HINT_KEY, true);
+    });
+  }, [firstGoalId, isDesktop]);
+
+  const canSort = totalGoals > 1;
+  useEffect(() => {
+    if (!canSort) setSorting(false);
+  }, [canSort]);
+
   const openGoals = totalGoals - completedGoals;
   const ringLabel = totalGoals === 0 ? 'Keine Ziele' : openGoals === 0 ? 'Geschafft' : `Noch ${openGoals} offen`;
 
@@ -169,39 +220,47 @@ export default function OverviewScreen() {
     }
   };
 
-  const handleToggle = async (goal: GoalWithEntry) => {
-    const nextCompleted = !goal.completed;
-    if (Platform.OS !== 'web' && nextCompleted) {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  const handleStep = async (goal: GoalWithEntry, step?: 1 | -1) => {
+    const { completed } = stepGoal(goal, step);
+    if (completed && !goal.completed) {
+      success();
+      if (goals.every((item) => item.completed || item.id === goal.id)) setCelebration((run) => run + 1);
+    } else {
+      tick();
     }
-    if (nextCompleted && goals.every((item) => item.completed || item.id === goal.id)) {
-      setCelebration((run) => run + 1);
-    }
-    await toggleGoalCompletion(goal.id, nextCompleted);
+    await saveStep(goal.id, step);
   };
 
-  const handleDelete = (goal: GoalWithEntry) => {
-    const remove = async () => {
-      await deleteGoal(goal.id);
-      setEditorOpen(false);
-    };
-
-    if (Platform.OS === 'web') {
-      if (window.confirm(`"${goal.title}" wirklich löschen?`)) remove();
-      return;
-    }
-
-    Alert.alert('Ziel löschen', `"${goal.title}" wirklich löschen?`, [
-      { text: 'Abbrechen', style: 'cancel' },
-      { text: 'Löschen', style: 'destructive', onPress: remove },
-    ]);
+  const handleDelete = async (goal: GoalWithEntry) => {
+    await deleteGoal(goal.id);
+    showToast({
+      text: `„${goal.title}“ gelöscht`,
+      icon: 'delete-outline',
+      action: { label: 'Rückgängig', run: () => restoreGoal(goal.id) },
+    });
   };
+
+  // Auf dem Mac: Pfeiltasten wechseln den Tag, N legt ein Ziel an
+  const onKey = useRef<(event: KeyboardEvent) => void>(() => undefined);
+  onKey.current = (event) => {
+    if (editorOpen || event.metaKey || event.ctrlKey || event.altKey) return;
+    if ((event.target as HTMLElement | null)?.matches?.('input, textarea')) return;
+    if (event.key === 'ArrowLeft') moveDate(-1);
+    else if (event.key === 'ArrowRight') moveDate(1);
+    else if (event.key.toLowerCase() === 'n') {
+      event.preventDefault();
+      openCreate();
+    }
+  };
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !focused) return undefined;
+    const listen = (event: KeyboardEvent) => onKey.current(event);
+    window.addEventListener('keydown', listen);
+    return () => window.removeEventListener('keydown', listen);
+  }, [focused]);
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView
         style={styles.container}
         contentContainerStyle={[
@@ -211,119 +270,129 @@ export default function OverviewScreen() {
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <View style={isDesktop && styles.columnMain}>
-          <View style={styles.headerSection}>
-            <Text style={styles.greeting}>{greeting}</Text>
-            <Text style={styles.subtitle}>
-              {isToday ? 'Finde deinen Fokus für heute.' : 'Trage deinen Tag in Ruhe nach.'}
-            </Text>
+        <GestureDetector gesture={pages.createGesture()} touchAction="pan-y">
+          <View style={isDesktop && styles.columnMain}>
+            <View style={styles.headerSection}>
+              <Text style={styles.greeting}>{greeting}</Text>
+              <Text style={styles.subtitle}>
+                {isToday ? 'Finde deinen Fokus für heute.' : 'Trage deinen Tag in Ruhe nach.'}
+              </Text>
 
-            <View style={styles.dateControl}>
-              <PressableScale
-                style={styles.dateArrow}
-                onPress={() => moveDate(-1)}
-                accessibilityRole="button"
-                accessibilityLabel="Vorheriger Tag"
+              <PeriodNav
+                style={styles.dateControl}
+                prevLabel="Vorheriger Tag"
+                nextLabel="Nächster Tag"
+                onPrev={() => moveDate(-1)}
+                onNext={() => moveDate(1)}
+                canNext={canMoveForward}
               >
-                <MaterialCommunityIcons name="chevron-left" size={23} color={Colors.primary} />
-              </PressableScale>
-              <View style={styles.selectedDatePill}>
-                <Text style={styles.selectedDateLabel}>{selectedDayLabel}</Text>
-                <Text style={styles.selectedDateValue} numberOfLines={1}>{formatLongDate(currentDate)}</Text>
-              </View>
-              <PressableScale
-                style={[styles.dateArrow, !canMoveForward && styles.dateArrowDisabled]}
-                onPress={() => moveDate(1)}
-                disabled={!canMoveForward}
-                accessibilityRole="button"
-                accessibilityLabel="Nächster Tag"
-              >
-                <MaterialCommunityIcons
-                  name="chevron-right"
-                  size={23}
-                  color={canMoveForward ? Colors.primary : Colors.outlineVariant}
-                />
-              </PressableScale>
-            </View>
+                <View style={styles.selectedDatePill}>
+                  <Animated.View style={[styles.selectedDateText, pages.style]}>
+                    <Text style={styles.selectedDateLabel}>{selectedDayLabel}</Text>
+                    <Text style={styles.selectedDateValue} numberOfLines={1}>
+                      {formatLongDate(currentDate)}
+                    </Text>
+                  </Animated.View>
+                </View>
+              </PeriodNav>
 
-            <View style={styles.dateChipRow}>
-              {dateChips.map((chip) => (
-                <View key={chip.date} style={styles.dateChipSlot} onLayout={measureChip(chip.date)} />
-              ))}
-              <SlidingHighlight target={chipLayouts[currentDate]} style={styles.dateChipActive} />
-              <View style={styles.dateChipOverlay}>
-              {dateChips.map((chip) => {
-                const active = chip.date === currentDate;
-                const day = recentDays[chip.date];
-                return (
-                  <PressableScale
-                    key={chip.date}
-                    style={styles.dateChip}
-                    onPress={() => setCurrentDate(chip.date)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Tag ${chip.date}${day?.total ? `, ${day.completed} von ${day.total} Zielen erledigt` : ''}`}
-                    accessibilityState={{ selected: active }}
-                  >
-                    <Text style={[styles.dateChipWeekday, active && styles.dateChipTextActive]}>
-                      {chip.date === todayKey ? 'Heute' : chip.weekday}
-                    </Text>
-                    <Text style={[styles.dateChipDay, active && styles.dateChipTextActive]}>
-                      {chip.day}
-                    </Text>
-                    <View style={[styles.dateChipTrack, active && styles.dateChipTrackActive]}>
-                      <GrowBar
-                        percent={day?.percentage ?? 0}
-                        style={[styles.dateChipFill, active && styles.dateChipFillActive]}
-                      />
-                    </View>
-                  </PressableScale>
-                );
-              })}
+              <View style={styles.dateChipRow}>
+                {dateChips.map((chip) => (
+                  <View key={chip.date} style={styles.dateChipSlot} onLayout={measureChip(chip.date)} />
+                ))}
+                <SlidingHighlight target={chipLayouts[currentDate]} style={styles.dateChipActive} />
+                <View style={styles.dateChipOverlay}>
+                  {dateChips.map((chip) => {
+                    const active = chip.date === currentDate;
+                    const day = recentDays[chip.date];
+                    return (
+                      <PressableScale
+                        key={chip.date}
+                        style={styles.dateChip}
+                        onPress={() => setCurrentDate(chip.date)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Tag ${chip.date}${day?.total ? `, ${day.completed} von ${day.total} Zielen erledigt` : ''}`}
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Text style={[styles.dateChipWeekday, active && styles.dateChipTextActive]}>
+                          {chip.date === todayKey ? 'Heute' : chip.weekday}
+                        </Text>
+                        <Text style={[styles.dateChipDay, active && styles.dateChipTextActive]}>{chip.day}</Text>
+                        <View style={[styles.dateChipTrack, active && styles.dateChipTrackActive]}>
+                          <GrowBar
+                            percent={day?.percentage ?? 0}
+                            style={[styles.dateChipFill, active && styles.dateChipFillActive]}
+                          />
+                        </View>
+                      </PressableScale>
+                    );
+                  })}
+                </View>
               </View>
             </View>
-          </View>
 
-          <View style={styles.ringSection}>
-            <View style={styles.ringShell}>
-              <Burst run={celebration} radius={93} />
-              <ProgressRing progress={progress} size={186} strokeWidth={17} />
-              <View style={styles.ringCenter}>
-                <CountUp value={roundedProgress} suffix="%" style={styles.ringPercentage} />
-                <Bump value={ringLabel}>
-                  <Text style={styles.ringLabel}>{ringLabel}</Text>
+            <Animated.View style={pages.style}>
+              <View style={styles.ringSection}>
+                <View style={styles.ringShell}>
+                  <Burst run={celebration} radius={93} />
+                  <ProgressRing progress={progress} size={186} strokeWidth={17} />
+                  <View style={styles.ringCenter}>
+                    <CountUp value={roundedProgress} suffix="%" style={styles.ringPercentage} />
+                    <Bump value={ringLabel}>
+                      <Text style={styles.ringLabel}>{ringLabel}</Text>
+                    </Bump>
+                  </View>
+                </View>
+              </View>
+
+              <View style={styles.metricsRow}>
+                <Bump value={completedGoals} style={styles.metricPill}>
+                  <MaterialCommunityIcons name="check-circle-outline" size={18} color={Colors.primary} />
+                  <Text style={styles.metricValue}>
+                    {completedGoals}/{totalGoals}
+                  </Text>
+                  <Text style={styles.metricLabel}>Ziele</Text>
+                </Bump>
+                <Bump value={streak} style={styles.metricPill}>
+                  <MaterialCommunityIcons name="fire" size={18} color={Colors.warning} />
+                  <Text style={styles.metricValue}>{streak}</Text>
+                  <Text style={styles.metricLabel}>Streak</Text>
                 </Bump>
               </View>
-            </View>
+            </Animated.View>
           </View>
-
-          <View style={styles.metricsRow}>
-            <Bump value={completedGoals} style={styles.metricPill}>
-              <MaterialCommunityIcons name="check-circle-outline" size={18} color={Colors.primary} />
-              <Text style={styles.metricValue}>{completedGoals}/{totalGoals}</Text>
-              <Text style={styles.metricLabel}>Ziele</Text>
-            </Bump>
-            <Bump value={streak} style={styles.metricPill}>
-              <MaterialCommunityIcons name="fire" size={18} color={Colors.warning} />
-              <Text style={styles.metricValue}>{streak}</Text>
-              <Text style={styles.metricLabel}>Streak</Text>
-            </Bump>
-          </View>
-        </View>
+        </GestureDetector>
         <View style={isDesktop && styles.columnSide}>
           <View style={styles.goalsSection}>
             <View style={styles.goalsSectionHeader}>
               <View>
                 <Text style={styles.sectionTitle}>Tagesziele</Text>
-                <Text style={styles.sectionSubtitle}>Tippen zum Abhaken</Text>
+                <Text style={styles.sectionSubtitle}>{sorting ? 'Am Griff verschieben' : 'Tippen oder wischen'}</Text>
               </View>
-              <PressableScale
-                style={styles.addButton}
-                onPress={openCreate}
-                accessibilityRole="button"
-                accessibilityLabel="Neues Ziel erstellen"
-              >
-                <MaterialCommunityIcons name="plus" size={22} color={Colors.onPrimary} />
-              </PressableScale>
+              <View style={styles.sectionActions}>
+                {canSort ? (
+                  <PressableScale
+                    style={[styles.sortButton, sorting && styles.sortButtonActive]}
+                    onPress={() => setSorting(!sorting)}
+                    accessibilityRole="button"
+                    accessibilityLabel={sorting ? 'Sortieren beenden' : 'Ziele sortieren'}
+                  >
+                    <MaterialCommunityIcons
+                      name={sorting ? 'check' : 'swap-vertical'}
+                      size={21}
+                      color={sorting ? Colors.brandMint : Colors.primary}
+                    />
+                  </PressableScale>
+                ) : null}
+                <PressableScale
+                  style={styles.addButton}
+                  onPress={openCreate}
+                  accessibilityRole="button"
+                  accessibilityLabel="Neues Ziel erstellen"
+                >
+                  <MaterialCommunityIcons name="plus" size={22} color={Colors.onPrimary} />
+                </PressableScale>
+              </View>
             </View>
 
             {goals.length === 0 ? (
@@ -337,16 +406,50 @@ export default function OverviewScreen() {
                 <PressableScale style={styles.emptyButton} onPress={openCreate}>
                   <Text style={styles.emptyButtonText}>Erstes Ziel erstellen</Text>
                 </PressableScale>
+                {isToday ? (
+                  <View style={styles.starters}>
+                    {STARTER_GOALS.map((starter) => (
+                      <PressableScale
+                        key={starter.title}
+                        style={styles.starter}
+                        onPress={() => addGoal(starter)}
+                        accessibilityRole="button"
+                      >
+                        <MaterialCommunityIcons name={starter.icon as any} size={17} color={starter.color} />
+                        <Text style={styles.starterText}>{starter.title}</Text>
+                      </PressableScale>
+                    ))}
+                  </View>
+                ) : null}
               </View>
             ) : (
-              goals.map((goal) => (
-                <GoalCard
-                  key={goal.id}
-                  goal={goal}
-                  onToggle={() => handleToggle(goal)}
-                  onEdit={() => openEdit(goal)}
+              <Animated.View style={pages.style}>
+                <SortableList
+                  items={goals}
+                  gap={12}
+                  sorting={sorting}
+                  onReorder={reorderGoals}
+                  renderItem={(goal, index, handle) => (
+                    <GoalCard
+                      goal={goal}
+                      index={index}
+                      peek={goal.id === hintGoalId}
+                      handle={handle}
+                      onStep={(step) => handleStep(goal, step)}
+                      onEdit={() => openEdit(goal)}
+                      onDelete={() => handleDelete(goal)}
+                      onLongPress={
+                        canSort
+                          ? () => {
+                              tick();
+                              setSorting(true);
+                            }
+                          : undefined
+                      }
+                    />
+                  )}
                 />
-              ))
+              </Animated.View>
             )}
           </View>
 
@@ -457,28 +560,12 @@ const styles = StyleSheet.create({
     letterSpacing: 0,
   },
   dateControl: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
     marginTop: 12,
   },
-  dateArrow: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: Colors.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: Colors.outlineSoft,
+  selectedDateText: {
     alignItems: 'center',
-    justifyContent: 'center',
-    ...Shadows.soft,
-  },
-  dateArrowDisabled: {
-    opacity: 0.52,
   },
   selectedDatePill: {
-    flex: 1,
     minHeight: 48,
     borderRadius: Radii.pill,
     backgroundColor: Colors.surfaceContainerLowest,
@@ -763,6 +850,47 @@ const styles = StyleSheet.create({
     fontSize: FontSizes.labelMd,
     color: Colors.onSurfaceVariant,
     letterSpacing: 0,
+  },
+  sectionActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  sortButton: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: Colors.surfaceContainerLowest,
+    borderWidth: 1,
+    borderColor: Colors.outlineSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sortButtonActive: {
+    backgroundColor: Colors.brandDeep,
+  },
+  starters: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 18,
+  },
+  starter: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 13,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.surfaceContainerLow,
+    borderWidth: 1,
+    borderColor: Colors.outlineSoft,
+  },
+  starterText: {
+    fontSize: FontSizes.labelMd,
+    fontWeight: '700',
+    color: Colors.onSurface,
   },
   addButton: {
     width: 46,

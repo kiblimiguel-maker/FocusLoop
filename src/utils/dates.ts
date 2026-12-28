@@ -72,6 +72,31 @@ export function formatLongDate(dateKey: string) {
   });
 }
 
+/** Kalenderwoche nach ISO: Der Donnerstag entscheidet, zu welchem Jahr die Woche gehört. */
+export function getIsoWeek(dateKey: string) {
+  const thursday = parseDateKey(addDays(getMonday(dateKey), 3));
+  const firstThursday = parseDateKey(addDays(getMonday(`${thursday.getFullYear()}-01-04`), 3));
+  return 1 + Math.round((thursday.getTime() - firstThursday.getTime()) / (7 * 86_400_000));
+}
+
+export function formatWeekRange(startDate: string) {
+  const format = (dateKey: string) =>
+    parseDateKey(dateKey).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' });
+  return `${format(startDate)} – ${format(addDays(startDate, 6))}`;
+}
+
+/** „Heute, 10:52“ statt eines technischen Zeitstempels. */
+export function formatTimestamp(timestamp: string, today = toDateKey()) {
+  const [date, time = ''] = timestamp.split('T');
+  const day =
+    date === today
+      ? 'Heute'
+      : date === addDays(today, -1)
+        ? 'Gestern'
+        : parseDateKey(date).toLocaleDateString('de-DE', { day: 'numeric', month: 'long' });
+  return `${day}, ${time.slice(0, 5)}`;
+}
+
 export function formatMonthYear(year: number, monthIndex: number) {
   const value = new Date(year, monthIndex, 1).toLocaleDateString('de-DE', {
     month: 'long',

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   addDays,
   clampPercent,
+  formatTimestamp,
+  getIsoWeek,
   getMonthDates,
   getWeekDates,
   getYearDates,
@@ -10,6 +12,18 @@ import {
 } from './dates';
 
 describe('date utilities', () => {
+  it('kennt die Kalenderwoche rund um den Jahreswechsel', () => {
+    expect(getIsoWeek('2026-12-28')).toBe(53);
+    expect(getIsoWeek('2027-01-03')).toBe(53);
+    expect(getIsoWeek('2027-01-04')).toBe(1);
+    expect(getIsoWeek('2026-07-15')).toBe(29);
+  });
+
+  it('zeigt Zeitpunkte lesbar an', () => {
+    expect(formatTimestamp('2026-12-28T10:52:07', '2026-12-28')).toBe('Heute, 10:52');
+    expect(formatTimestamp('2026-12-27T08:05:00', '2026-12-28')).toBe('Gestern, 08:05');
+  });
+
   it('creates stable local date keys without timezone drift', () => {
     expect(toDateKey(new Date(2026, 4, 23))).toBe('2026-05-23');
     expect(parseDateKey('2026-05-23').getFullYear()).toBe(2026);

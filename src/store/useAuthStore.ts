@@ -1,6 +1,7 @@
 import type { Session, User } from '@supabase/supabase-js';
 import { create } from 'zustand';
 import { getAuthRedirectUrl, isSupabaseConfigured } from '../lib/env';
+import { readJson } from '../lib/storage';
 import { supabase } from '../lib/supabase';
 
 type AuthSubscription = { unsubscribe: () => void };
@@ -26,6 +27,15 @@ interface AuthState {
 }
 
 let authSubscription: AuthSubscription | null = null;
+
+const SESSION_WAIT_MS = 4000;
+
+async function readStoredUser(): Promise<User | null> {
+  const key = (supabase?.auth as unknown as { storageKey?: string } | undefined)?.storageKey;
+  if (!key) return null;
+  const stored = await readJson<{ user?: User } | null>(key, null);
+  return stored?.user?.id ? stored.user : null;
+}
 
 function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
@@ -67,21 +77,30 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
 
     set({ loading: true, error: null });
-    const { data, error } = await supabase.auth.getSession();
-    if (error) {
-      set({ error: mapAuthError(error.message) });
+    // Ohne Internet versucht Supabase bis zu 30 Sekunden lang, die Sitzung zu erneuern.
+    // Dann mit dem gespeicherten Konto starten; abgeglichen wird, sobald die Sitzung wieder gilt.
+    const result = await Promise.race([
+      supabase.auth.getSession(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), SESSION_WAIT_MS)),
+    ]);
+    const session = result?.data.session ?? null;
+    const offline = !result || result.error?.name === 'AuthRetryableFetchError';
+    if (result?.error && !offline) {
+      set({ error: mapAuthError(result.error.message) });
     }
 
     set({
-      session: data.session,
-      user: data.session?.user ?? null,
+      session,
+      user: session?.user ?? (offline ? await readStoredUser() : null),
       initialized: true,
       loading: false,
       localMode: false,
     });
 
     authSubscription?.unsubscribe();
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      // Eine leere Sitzung heißt nur nach dem Abmelden wirklich „abgemeldet“
+      if (!session && event !== 'SIGNED_OUT') return;
       set({
         session,
         user: session?.user ?? null,
@@ -179,7 +198,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   signOut: async () => {
     set({ loading: true, error: null });
     if (supabase && get().user) {
-      const { error } = await supabase.auth.signOut();
+      const { error } = await supabase.auth.signOut({ scope: 'local' });
       if (error) {
         set({ loading: false, error: mapAuthError(error.message) });
         return;

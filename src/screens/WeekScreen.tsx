@@ -1,22 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { GestureDetector } from 'react-native-gesture-handler';
+import Animated from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import PeriodNav from '../components/PeriodNav';
 import ProgressRing from '../components/ProgressRing';
-import { CountUp, GrowBar, PressableScale, useVisible } from '../components/motion';
+import { CountUp, GrowBar, PressableScale, useSwipePages, useVisible } from '../components/motion';
 import { DayProgress, WeekSummary, useGoalStore } from '../store/useGoalStore';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
 import { DESKTOP_CONTENT_WIDTH, useIsDesktop } from '../theme/layout';
+import { addDays, formatWeekRange, getIsoWeek, getMonday, toDateKey } from '../utils/dates';
 
-function StatTile({
-  icon,
-  label,
-  value,
-}: {
-  icon: string;
-  label: string;
-  value: string;
-}) {
+function StatTile({ icon, label, value }: { icon: string; label: string; value: string }) {
   return (
     <View style={styles.statTile}>
       <View style={styles.statIcon}>
@@ -28,7 +24,12 @@ function StatTile({
   );
 }
 
-function DayBar({ day, visible, delay, onPress }: {
+function DayBar({
+  day,
+  visible,
+  delay,
+  onPress,
+}: {
   day: DayProgress;
   visible: boolean;
   delay: number;
@@ -80,12 +81,18 @@ export default function WeekScreen() {
     setCurrentDate(date);
     navigation.navigate('Overview');
   };
+  // Blättern ändert nur diese Seite, nicht den gewählten Tag der Übersicht
+  const [week, setWeek] = useState(() => getMonday(currentDate));
+  useEffect(() => setWeek(getMonday(currentDate)), [currentDate]);
+  const thisWeek = getMonday(toDateKey());
+  const canNext = week < thisWeek;
+  const move = (weeks: number) => setWeek((value) => addDays(value, weeks * 7));
   const [summary, setSummary] = useState<WeekSummary | null>(null);
 
   useEffect(() => {
     let active = true;
 
-    getWeekSummary(currentDate)
+    getWeekSummary(week)
       .then((nextSummary) => {
         if (active) setSummary(nextSummary);
       })
@@ -96,11 +103,18 @@ export default function WeekScreen() {
     return () => {
       active = false;
     };
-  }, [currentDate, getWeekSummary, goals]);
+  }, [getWeekSummary, goals, week]);
 
-  const average = visible ? summary?.average ?? 0 : 0;
+  const average = visible ? (summary?.average ?? 0) : 0;
   const bestDay = summary?.bestDay?.label ?? '-';
   const perfectDays = summary?.days.filter((day) => day.isPerfect).length ?? 0;
+
+  const pages = useSwipePages({
+    page: summary?.startDate,
+    canNext,
+    onPrev: () => move(-1),
+    onNext: () => canNext && move(1),
+  });
 
   return (
     <ScrollView
@@ -108,47 +122,75 @@ export default function WeekScreen() {
       contentContainerStyle={[styles.contentContainer, isDesktop && styles.contentDesktop]}
       showsVerticalScrollIndicator={false}
     >
-      <View style={[styles.heroSection, isDesktop && styles.columnMain]}>
-        <Text style={styles.sectionTitle}>Wochendurchschnitt</Text>
-        <View style={styles.ringWrapper}>
-          <ProgressRing progress={average} size={226} strokeWidth={13} />
-          <View style={styles.ringCenter}>
-            <CountUp value={average} suffix="%" style={styles.ringPercentage} />
-            <Text style={styles.ringLabel}>Diese Woche</Text>
-          </View>
-        </View>
-      </View>
-
-      <View style={isDesktop && styles.columnSide}>
-        <View style={styles.chartCard}>
-          <View style={styles.chartHeader}>
-            <View>
-              <Text style={styles.chartTitle}>Tagesleistung</Text>
-              <Text style={styles.chartSubtitle}>Tippe auf einen Tag</Text>
+      <GestureDetector gesture={pages.createGesture()} touchAction="pan-y">
+        <View style={[styles.heroSection, isDesktop && styles.columnMain]}>
+          <PeriodNav
+            style={styles.nav}
+            prevLabel="Vorherige Woche"
+            nextLabel="Nächste Woche"
+            onPrev={() => move(-1)}
+            onNext={() => move(1)}
+            canNext={canNext}
+          >
+            <Text style={styles.sectionTitle}>Wochendurchschnitt</Text>
+            <Text style={styles.range}>{formatWeekRange(week)}</Text>
+          </PeriodNav>
+          <Animated.View style={pages.style}>
+            <View style={styles.ringWrapper}>
+              <ProgressRing progress={average} size={226} strokeWidth={13} />
+              <View style={styles.ringCenter}>
+                <CountUp value={average} suffix="%" style={styles.ringPercentage} />
+                <Text style={styles.ringLabel}>
+                  {week === thisWeek
+                    ? 'Diese Woche'
+                    : week === addDays(thisWeek, -7)
+                      ? 'Letzte Woche'
+                      : `Woche ${getIsoWeek(week)}`}
+                </Text>
+              </View>
             </View>
-            <View style={styles.weekBadge}>
-              <MaterialCommunityIcons name="calendar-week" size={16} color={Colors.primary} />
-              <Text style={styles.weekBadgeText}>Woche</Text>
+          </Animated.View>
+        </View>
+      </GestureDetector>
+
+      <GestureDetector gesture={pages.createGesture()} touchAction="pan-y">
+        <Animated.View style={[isDesktop && styles.columnSide, pages.style]}>
+          <View style={styles.chartCard}>
+            <View style={styles.chartHeader}>
+              <View>
+                <Text style={styles.chartTitle}>Tagesleistung</Text>
+                <Text style={styles.chartSubtitle}>Tippe auf einen Tag</Text>
+              </View>
+              <View style={styles.weekBadge}>
+                <MaterialCommunityIcons name="calendar-week" size={16} color={Colors.primary} />
+                <Text style={styles.weekBadgeText}>KW {getIsoWeek(week)}</Text>
+              </View>
+            </View>
+
+            <View style={styles.dayBars}>
+              {(summary?.days ?? []).map((day, index) => (
+                <DayBar
+                  key={day.date}
+                  day={day}
+                  visible={visible}
+                  delay={index * 55}
+                  onPress={() => openDay(day.date)}
+                />
+              ))}
             </View>
           </View>
 
-          <View style={styles.dayBars}>
-            {(summary?.days ?? []).map((day, index) => (
-              <DayBar key={day.date} day={day} visible={visible} delay={index * 55} onPress={() => openDay(day.date)} />
-            ))}
+          <View style={styles.statsGrid}>
+            <StatTile icon="trophy-outline" label="Bester Tag" value={bestDay} />
+            <StatTile icon="check-decagram-outline" label="Perfekte Tage" value={`${perfectDays}`} />
+            <StatTile
+              icon="checkbox-marked-circle-outline"
+              label="Erreicht"
+              value={`${summary?.completed ?? 0}/${summary?.total ?? 0}`}
+            />
           </View>
-        </View>
-
-        <View style={styles.statsGrid}>
-          <StatTile icon="trophy-outline" label="Bester Tag" value={bestDay} />
-          <StatTile icon="check-decagram-outline" label="Perfekte Tage" value={`${perfectDays}`} />
-          <StatTile
-            icon="checkbox-marked-circle-outline"
-            label="Erreicht"
-            value={`${summary?.completed ?? 0}/${summary?.total ?? 0}`}
-          />
-        </View>
-      </View>
+        </Animated.View>
+      </GestureDetector>
     </ScrollView>
   );
 }
@@ -183,15 +225,24 @@ const styles = StyleSheet.create({
   },
   heroSection: {
     alignItems: 'center',
-    paddingTop: 18,
-    marginBottom: 34,
+    marginBottom: 28,
   },
   sectionTitle: {
-    fontSize: FontSizes.h3,
+    fontSize: 20,
     fontWeight: '800',
     color: Colors.onSurface,
     letterSpacing: 0,
-    marginBottom: Spacing.stackMd,
+    textAlign: 'center',
+  },
+  nav: {
+    marginBottom: 20,
+  },
+  range: {
+    marginTop: 3,
+    fontSize: FontSizes.bodySm,
+    fontWeight: '600',
+    color: Colors.onSurfaceVariant,
+    textAlign: 'center',
   },
   ringWrapper: {
     width: 246,
