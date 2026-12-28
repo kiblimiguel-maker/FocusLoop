@@ -30,6 +30,27 @@ test('Startanimation verschwindet und die Anmeldung reagiert auf Eingaben', asyn
   await expect(page.getByText('Willkommen zurück')).toBeVisible();
 });
 
+test('Anmeldung führt mit Vorschlägen bis zum geschlossenen Ring', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#boot')).toHaveCount(0);
+  await expect(page.getByText('Kleine Ziele, jeden Tag. Schließ deinen Ring.')).toBeVisible();
+
+  await page.getByLabel('E-Mail').fill('du@gmial.com');
+  await page.getByRole('button', { name: '@gmail.com übernehmen' }).click();
+  await expect(page.getByLabel('E-Mail')).toHaveValue('du@gmail.com');
+  await expect(page.getByLabel('Passwort', { exact: true })).toBeFocused();
+  await expect(page.getByText('Jetzt noch dein Passwort.')).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Registrieren' }).click();
+  await page.getByLabel('Passwort', { exact: true }).fill('gehei');
+  await expect(page.getByText('Noch 3 Zeichen')).toBeVisible();
+  await page.getByLabel('Passwort', { exact: true }).fill('geheim123');
+  await page.getByLabel('Passwort bestätigen').fill('gex');
+  await expect(page.getByText('Weicht ab')).toBeVisible();
+  await page.getByLabel('Passwort bestätigen').fill('geheim123');
+  await expect(page.getByText(/Ring geschlossen/)).toBeVisible();
+});
+
 test('Tag in der Monatsansicht öffnet diesen Tag', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-15T12:00:00'));
   await page.goto('/');

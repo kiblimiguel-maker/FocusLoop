@@ -9,6 +9,7 @@ import {
   TextInput,
   TextInputProps,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, {
@@ -21,6 +22,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import AuthLoop from '../components/AuthLoop';
 import { GrowBar, PopIn, PressableScale, SlidingHighlight, useLayouts } from '../components/motion';
+import { tick } from '../lib/haptics';
 import { useAuthStore } from '../store/useAuthStore';
 import { Colors, FontSizes, Radii, Shadows, Spacing } from '../theme/colors';
 import { useIsDesktop } from '../theme/layout';
@@ -28,9 +30,14 @@ import {
   AuthField,
   AuthMode,
   PASSWORD_MIN_LENGTH,
+  domainSuggestions,
   firstProblem,
   formProgress,
+  guideText,
   isValidEmail,
+  nextField,
+  passwordStatus,
+  withDomain,
 } from '../utils/authForm';
 
 const MODES: { mode: AuthMode; label: string }[] = [
@@ -67,11 +74,13 @@ interface FieldProps extends TextInputProps {
   /** Jede neue Nummer rüttelt am Feld. */
   shake: number;
   inputRef?: React.RefObject<TextInput | null>;
+  /** Kurzer Stand oder Vorschläge rechts neben der Bezeichnung. So springt beim Tippen nichts. */
+  aside?: React.ReactNode;
   trailing?: React.ReactNode;
   footer?: React.ReactNode;
 }
 
-function Field({ label, icon, valid, hint, shake, inputRef, trailing, footer, onFocus, onBlur, ...input }: FieldProps) {
+function Field({ label, icon, valid, hint, shake, inputRef, aside, trailing, footer, onFocus, onBlur, ...input }: FieldProps) {
   const [focused, setFocused] = useState(false);
   const glow = useSharedValue(0);
   const nudge = useSharedValue(0);
@@ -93,7 +102,10 @@ function Field({ label, icon, valid, hint, shake, inputRef, trailing, footer, on
 
   return (
     <View style={styles.inputGroup}>
-      <Text style={styles.label}>{label}</Text>
+      <View style={styles.labelRow}>
+        <Text style={styles.label}>{label}</Text>
+        {aside}
+      </View>
       <Animated.View style={[styles.inputWrap, wrapStyle, hint ? styles.inputWrapError : null]}>
         <MaterialCommunityIcons name={icon as any} size={20} color={focused ? Colors.primary : Colors.outline} />
         <TextInput
@@ -124,10 +136,33 @@ function Field({ label, icon, valid, hint, shake, inputRef, trailing, footer, on
   );
 }
 
+function Status({ text }: { text: string | null }) {
+  return text ? <Text style={styles.status}>{text}</Text> : null;
+}
+
+/** Ob die Feststelltaste an ist. Nur im Browser und nur, solange ein Passwortfeld aktiv ist. */
+function useCapsLock(watching: boolean) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !watching) return undefined;
+    // Beim automatischen Ausfüllen kommen Ereignisse ohne getModifierState
+    const read = (event: KeyboardEvent) => setOn(event.getModifierState?.('CapsLock') ?? false);
+    window.addEventListener('keydown', read);
+    window.addEventListener('keyup', read);
+    return () => {
+      window.removeEventListener('keydown', read);
+      window.removeEventListener('keyup', read);
+      setOn(false);
+    };
+  }, [watching]);
+  return on;
+}
+
 export default function AuthScreen() {
   const { signIn, signUp, resetPassword, continueLocal, clearMessages, loading, error, notice, authEnabled } =
     useAuthStore();
   const isDesktop = useIsDesktop();
+  const suggestionLimit = useWindowDimensions().width < 360 ? 1 : 2;
   const [mode, setMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -136,6 +171,7 @@ export default function AuthScreen() {
   const [active, setActive] = useState<AuthField | null>(null);
   const [problem, setProblem] = useState<ReturnType<typeof firstProblem>>(null);
   const [shake, setShake] = useState(0);
+  const [celebrate, setCelebrate] = useState(0);
   const [tabs, measureTab] = useLayouts();
 
   const emailRef = useRef<TextInput>(null);
@@ -146,11 +182,24 @@ export default function AuthScreen() {
   const values = { email, password, confirm };
   const copy = COPY[mode];
   const typed = active ? values[active].length : 0;
+  const progress = formProgress(mode, values);
+  const complete = progress === 100;
+  let guide = guideText(mode, values);
+  if (loading && complete) guide = 'Einen Moment …';
+  else if (error) guide = 'Prüf deine Angaben noch einmal.';
+  else if (complete && notice && authEnabled) guide = null;
+  const capsLock = useCapsLock(active === 'password' || active === 'confirm');
   const look = active ? { x: Math.min(typed / 14, 2) - 1, y: 0.8 } : null;
 
   useEffect(() => {
     if (error) setShake((count) => count + 1);
   }, [error]);
+
+  useEffect(() => {
+    if (!complete) return;
+    setCelebrate((count) => count + 1);
+    tick();
+  }, [complete]);
 
   const change = (setter: (value: string) => void) => (value: string) => {
     setter(value);
@@ -178,6 +227,21 @@ export default function AuthScreen() {
     if (mode === 'login') await signIn(email, password);
     if (mode === 'register') await signUp(email, password);
     if (mode === 'reset') await resetPassword(email);
+  };
+
+  const pickDomain = (domain: string) => {
+    change(setEmail)(withDomain(email, domain));
+    if (mode !== 'reset') passwordRef.current?.focus();
+  };
+
+  const focusNext = () => {
+    const field = nextField(mode, values);
+    if (field) refs[field].current?.focus();
+  };
+
+  const passwordAside = (field: AuthField) => {
+    if (capsLock && active === field) return <Status text="Feststelltaste ist an" />;
+    return mode === 'register' ? <Status text={passwordStatus(field, values)} /> : null;
   };
 
   const fieldProps = (field: AuthField) => ({
@@ -216,16 +280,23 @@ export default function AuthScreen() {
         <View style={[styles.hero, isDesktop && styles.heroDesktop]}>
           <AuthLoop
             size={isDesktop ? 260 : 116}
-            progress={formProgress(mode, values)}
+            progress={progress}
             look={look}
             closed={(active === 'password' || active === 'confirm') && !showPassword}
             busy={loading}
             shake={shake}
+            celebrate={celebrate}
+            onPoke={focusNext}
           />
           <Text style={[styles.wordmark, isDesktop && styles.wordmarkDesktop]}>FocusLoop</Text>
-          <Text style={[styles.heroText, isDesktop && styles.heroTextDesktop]}>
-            Kleine Ziele, jeden Tag. Schließ deinen Ring.
-          </Text>
+          <Animated.View key={guide ?? 'start'} entering={FadeInDown.duration(220)}>
+            <Text
+              style={[styles.heroText, isDesktop && styles.heroTextDesktop, complete && !error && guide && styles.heroTextDone]}
+              accessibilityLiveRegion="polite"
+            >
+              {guide ?? 'Kleine Ziele, jeden Tag. Schließ deinen Ring.'}
+            </Text>
+          </Animated.View>
         </View>
 
         <View style={[styles.card, isDesktop && styles.cardDesktop]}>
@@ -289,6 +360,18 @@ export default function AuthScreen() {
             returnKeyType={mode === 'reset' ? 'send' : 'next'}
             submitBehavior="submit"
             onSubmitEditing={() => (mode === 'reset' ? handleSubmit() : passwordRef.current?.focus())}
+            aside={domainSuggestions(email, suggestionLimit).map((domain) => (
+              <PressableScale
+                key={domain}
+                style={styles.suggestion}
+                onPress={() => pickDomain(domain)}
+                hitSlop={{ top: 10, bottom: 6, left: 3, right: 3 }}
+                accessibilityRole="button"
+                accessibilityLabel={`@${domain} übernehmen`}
+              >
+                <Text style={styles.suggestionText}>@{domain}</Text>
+              </PressableScale>
+            ))}
           />
 
           {mode !== 'reset' ? (
@@ -305,6 +388,7 @@ export default function AuthScreen() {
               returnKeyType={mode === 'register' ? 'next' : 'go'}
               submitBehavior="submit"
               onSubmitEditing={() => (mode === 'register' ? confirmRef.current?.focus() : handleSubmit())}
+              aside={passwordAside('password')}
               trailing={eye}
               footer={
                 mode === 'register' ? (
@@ -334,6 +418,7 @@ export default function AuthScreen() {
                 returnKeyType="go"
                 submitBehavior="submit"
                 onSubmitEditing={handleSubmit}
+                aside={passwordAside('confirm')}
               />
             </Animated.View>
           ) : null}
@@ -353,6 +438,7 @@ export default function AuthScreen() {
             accessibilityLabel={copy.action}
             accessibilityState={{ busy: loading }}
           >
+            <GrowBar percent={progress} style={styles.primaryButtonFill} />
             <Text style={styles.primaryButtonText}>{loading ? copy.busy : copy.action}</Text>
           </PressableScale>
 
@@ -404,6 +490,10 @@ const styles = StyleSheet.create({
     color: Colors.onSurfaceVariant,
     fontSize: FontSizes.bodyMd,
     lineHeight: 23,
+  },
+  heroTextDone: {
+    color: Colors.primary,
+    fontWeight: '700',
   },
   heroDesktop: {
     flex: 1,
@@ -525,10 +615,34 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   inputGroup: {
-    gap: 8,
+    gap: 5,
     marginBottom: 16,
   },
+  labelRow: {
+    minHeight: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  status: {
+    fontSize: FontSizes.labelSm,
+    fontWeight: '700',
+    color: Colors.primary,
+  },
+  suggestion: {
+    height: 24,
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.primarySoft,
+  },
+  suggestionText: {
+    fontSize: FontSizes.labelSm,
+    fontWeight: '700',
+    color: Colors.primary,
+  },
   label: {
+    flex: 1,
     fontSize: FontSizes.labelSm,
     fontWeight: '900',
     color: Colors.onSurfaceVariant,
@@ -545,6 +659,7 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
+    minWidth: 0,
     height: '100%',
     color: Colors.onSurface,
     fontSize: FontSizes.bodyMd,
@@ -601,6 +716,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     marginTop: 4,
+    overflow: 'hidden',
+  },
+  primaryButtonFill: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    backgroundColor: Colors.brandDeepGreen,
   },
   primaryButtonText: {
     fontSize: FontSizes.bodyMd,
