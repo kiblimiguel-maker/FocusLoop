@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useRef } from 'react';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -10,6 +10,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { Burst } from './motion';
 import ProgressRing from './ProgressRing';
 import { Colors } from '../theme/colors';
 
@@ -26,10 +27,14 @@ interface AuthLoopProps {
   busy: boolean;
   /** Jede neue Nummer lässt das Logo den Kopf schütteln. */
   shake: number;
+  /** Jede neue Nummer feiert den geschlossenen Ring. */
+  celebrate: number;
+  /** Antippen: Der Punkt hüpft und führt zum nächsten offenen Feld. */
+  onPoke: () => void;
 }
 
 /** Das Logo als Begleiter der Anmeldung. */
-export default function AuthLoop({ size, progress, look, closed, busy, shake }: AuthLoopProps) {
+export default function AuthLoop({ size, progress, look, closed, busy, shake, celebrate, onPoke }: AuthLoopProps) {
   const reduced = useReducedMotion();
   const ref = useRef<View>(null);
   const x = useSharedValue(0);
@@ -37,6 +42,7 @@ export default function AuthLoop({ size, progress, look, closed, busy, shake }: 
   const lid = useSharedValue(1);
   const spin = useSharedValue(0);
   const nod = useSharedValue(0);
+  const pop = useSharedValue(1);
   const dot = size * 0.25;
   const reach = size * 0.13;
 
@@ -84,15 +90,40 @@ export default function AuthLoop({ size, progress, look, closed, busy, shake }: 
     );
   }, [nod, shake]);
 
+  const hop = useCallback(() => {
+    if (reduced) return;
+    pop.value = withSequence(
+      withTiming(0.72, { duration: 90 }),
+      withSpring(1, { damping: 7, stiffness: 260, mass: 0.7 })
+    );
+  }, [pop, reduced]);
+
+  useEffect(() => {
+    if (celebrate > 0) hop();
+  }, [celebrate, hop]);
+
   const shakeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: nod.value * 12 }] }));
   const spinStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${spin.value * 360}deg` }] }));
   const dotStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: x.value }, { translateY: y.value }, { scaleY: lid.value }],
+    transform: [{ translateX: x.value }, { translateY: y.value }, { scale: pop.value }, { scaleY: lid.value }],
   }));
 
   return (
     <Animated.View style={[{ width: size, height: size }, shakeStyle]}>
-      <View ref={ref} style={StyleSheet.absoluteFill}>
+      <Burst run={celebrate} radius={size / 2} />
+      {/* Nur eine Abkürzung für Maus und Finger, mit der Tastatur führt Tab ohnehin durch die Felder */}
+      <Pressable
+        ref={ref}
+        style={StyleSheet.absoluteFill}
+        onPress={() => {
+          hop();
+          onPoke();
+        }}
+        tabIndex={-1}
+        accessible={false}
+        aria-hidden
+        importantForAccessibility="no-hide-descendants"
+      >
         <Animated.View style={spinStyle}>
           <ProgressRing progress={progress} size={size} strokeWidth={size * 0.18} duration={450} />
         </Animated.View>
@@ -101,7 +132,7 @@ export default function AuthLoop({ size, progress, look, closed, busy, shake }: 
             style={[{ width: dot, height: dot, borderRadius: dot / 2, backgroundColor: Colors.brandGreen }, dotStyle]}
           />
         </View>
-      </View>
+      </Pressable>
     </Animated.View>
   );
 }
