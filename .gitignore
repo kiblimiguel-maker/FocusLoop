@@ -49,3 +49,6 @@ Overview.url
 .env
 .env.*
 !.env.example
+
+# Cloudflare
+.wrangler/
