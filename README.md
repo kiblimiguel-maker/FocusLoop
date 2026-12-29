@@ -15,7 +15,7 @@ FocusLoop ist eine mobile-first Ziel-Tracking-App für tägliche Disziplin, Prod
 - Streaks, Achievements und dezente Insights
 - lokaler Offline-Modus ohne Backend
 - Supabase Auth, persistente Sessions und Multi-User-Cloud-Sync, sobald Environment Variables gesetzt sind
-- Cloudflare-Pages-kompatibler statischer Web-Build
+- Statischer Web-Build für Cloudflare Workers
 
 ## Tech Stack
 
@@ -44,14 +44,14 @@ Die App kann auch ohne Supabase gestartet werden. Dann erscheint der lokale Test
 
 ## Environment Variables
 
-Erstelle lokal eine `.env.local` Datei oder setze die Variablen in Vercel/Cloudflare Pages:
+Erstelle lokal eine `.env.local` Datei oder setze die Variablen im Hosting:
 
 ```bash
 EXPO_PUBLIC_SUPABASE_URL=https://ynbcmnfpvwlxqohkcort.supabase.co
 EXPO_PUBLIC_SUPABASE_ANON_KEY=<supabase-anon-or-publishable-key>
 ```
 
-Wichtig: Der Supabase Service Role Key darf niemals im Frontend oder in Cloudflare Pages gesetzt werden.
+Wichtig: Der Supabase Service Role Key darf niemals im Frontend oder im Hosting gesetzt werden.
 
 ## Supabase Setup
 
@@ -61,8 +61,7 @@ Wichtig: Der Supabase Service Role Key darf niemals im Frontend oder in Cloudfla
 
 ```text
 http://localhost:8082
-https://<deine-cloudflare-pages-domain>
-https://<deine-custom-domain>
+https://<deine-live-adresse>
 ```
 
 Die Migration erstellt `profiles`, `goals`, `daily_completions`, `streaks`, `achievements` und `statistics` mit Row Level Security. Jeder Nutzer sieht dadurch nur eigene Ziele, Check-ins, Streaks, Achievements und Statistiken.
@@ -95,20 +94,13 @@ Danach läuft der statische Build lokal auf:
 http://127.0.0.1:8082
 ```
 
-## Deployment auf Cloudflare Pages
+## Deployment auf Cloudflare Workers
 
-Cloudflare Pages Einstellungen:
+Der Worker `focusloop` ist mit diesem Repo verbunden. Jeder Push auf `main` baut die App und stellt sie live. Details stehen in `docs/deployment.md`.
 
-- Framework preset: `None`
-- Build command: `npm run build:web`
-- Build output directory: `dist`
-- Environment Variables: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`
-
-Das Repo enthält:
-
-- `wrangler.toml` mit `pages_build_output_dir = "dist"`
-- `public/_redirects` für SPA-Fallback auf `index.html`
-- `public/_headers` für grundlegende Security Headers und Asset-Caching
+- `wrangler.toml` baut die App, liefert `dist` aus und leitet unbekannte Pfade auf die Startseite
+- `public/_headers` setzt Security Headers und Asset-Caching
+- Build-Variablen: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `SITE_URL`
 
 ## Deployment auf Vercel
 

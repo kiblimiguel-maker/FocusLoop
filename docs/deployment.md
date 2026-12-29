@@ -2,35 +2,26 @@
 
 ## Empfohlene kostenlose Architektur
 
-- Hosting: Cloudflare Pages
+- Hosting: Cloudflare Workers (statische Dateien)
 - Backend/Auth: Supabase Free Tier
 - Build: Expo Web Export nach `dist`
 - Offline: lokaler AsyncStorage Cache mit Sync-Warteschlange
 
-## Cloudflare Pages
+## Cloudflare Workers
 
-Build command:
+Der Worker `focusloop` ist mit diesem GitHub-Repo verbunden. Ein Push auf `main` startet `npx wrangler deploy`. `wrangler.toml` ruft dabei `npm run build:web` auf und lädt den Ordner `dist` hoch.
 
-```bash
-npm run build:web
-```
-
-Output directory:
-
-```text
-dist
-```
-
-Environment variables:
+Build-Variablen im Worker unter Settings > Build:
 
 ```text
 EXPO_PUBLIC_SUPABASE_URL=https://ynbcmnfpvwlxqohkcort.supabase.co
 EXPO_PUBLIC_SUPABASE_ANON_KEY=<supabase-anon-or-publishable-key>
+SITE_URL=https://<deine-live-adresse>
 ```
 
-Die `EXPO_PUBLIC_*` Werte werden beim Web-Build in die statische App eingebettet. Nach jeder Änderung an diesen Variablen muss Cloudflare Pages neu deployen.
-
-Das Repo enthält `public/_redirects` für den SPA-Fallback und `public/_headers` für Security Header. Nach `npm run build:web` müssen beide Dateien im Ordner `dist` liegen.
+- Die Werte werden beim Build in die App eingebettet. Nach jeder Änderung muss neu gebaut werden.
+- `SITE_URL` wird nur für das Vorschaubild geteilter Links gebraucht. Die Live-Adresse steht absichtlich nicht im Repo.
+- Andere Branches werden gebaut, bekommen aber keine öffentliche Vorschau-Adresse.
 
 ## Supabase
 
@@ -40,19 +31,12 @@ Das Repo enthält `public/_redirects` für den SPA-Fallback und `public/_headers
 
 ```text
 http://localhost:8082
-https://<deine-cloudflare-pages-domain>
-https://<deine-custom-domain>
+https://<deine-live-adresse>
 ```
 
 4. E-Mail Auth aktivieren. Für öffentliche Nutzung E-Mail Confirmations aktiv lassen.
 
 ## Vercel
-
-Aktuelle kostenlose Live-URL:
-
-```text
-https://goal-tracker-app-fawn.vercel.app
-```
 
 Das Repo enthält `vercel.json` mit SPA-Rewrites und Security Headers. Setze in Vercel dieselben `EXPO_PUBLIC_*` Environment Variables und deploye anschließend neu.
 
@@ -78,5 +62,5 @@ npm run test:e2e
 - Alle produktiven Tabellen haben Row Level Security.
 - Jede Tabelle speichert `user_id` und Policies erlauben nur Zugriff auf die eigene Session.
 - Der Supabase anon/publishable key ist für Clients gedacht.
-- Der Service Role Key darf nie in Cloudflare Pages oder im Frontend gesetzt werden.
+- Der Service Role Key darf nie im Hosting oder im Frontend gesetzt werden.
 - Offline-Daten liegen geräte-lokal. Cloud Sync startet nach Login und erfolgreichem Supabase Setup.
