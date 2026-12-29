@@ -8,8 +8,7 @@ const dist = join(root, 'dist');
 await copyFile(join(root, 'public', '_headers'), join(dist, '_headers'));
 
 // Das Vorschaubild geteilter Links braucht die volle Adresse. Sie kommt aus dem Hosting, nicht aus dem Repo.
-const vercelHost = process.env.VERCEL_PROJECT_PRODUCTION_URL;
-const siteUrl = process.env.SITE_URL || (vercelHost ? `https://${vercelHost}` : '');
+const siteUrl = process.env.SITE_URL;
 if (siteUrl) {
   const page = join(dist, 'index.html');
   const html = await readFile(page, 'utf8');

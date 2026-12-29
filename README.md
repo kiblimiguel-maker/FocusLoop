@@ -102,14 +102,6 @@ Der Worker `focusloop` ist mit diesem Repo verbunden. Jeder Push auf `main` baut
 - `public/_headers` setzt Security Headers und Asset-Caching
 - Build-Variablen: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `SITE_URL`
 
-## Deployment auf Vercel
-
-Das Repo enthält `vercel.json` für den statischen Expo-Web-Build:
-
-- Build command: `npm run build:web`
-- Output directory: `dist`
-- Environment Variables: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`
-
 Nach jeder Änderung an `EXPO_PUBLIC_*` Variablen muss die App neu deployed werden, weil Expo Web diese Werte beim Build einbettet.
 
 ## Bekannte Einschränkungen
